@@ -218,14 +218,15 @@ namespace Typhon.Stdlib
             public (string, long) subn(string repl, string @string, long count = 0)
             {
                 var template = Template.Parse(repl, this);
-                return Substitute(m => template.Expand(m), @string, count);
+                return Substitute((output, match, _) => template.Append(output, match), @string, count);
             }
-            public (string, long) subn(Func<Match, string> repl, string @string, long count = 0) => Substitute(repl, @string, count);
+            public (string, long) subn(Func<Match, string> repl, string @string, long count = 0) =>
+                Substitute((output, match, offsets) => output.Append(repl(new Match(match, this, @string, 0, null, offsets))), @string, count);
             public string sub(object repl, string @string, long count = 0) => subn(repl, @string, count).Item1;
             public (string, long) subn(object repl, string @string, long count = 0) =>
-                Substitute(match => (string?)Builtins.__invoke(repl, [match]) ?? "", @string, count);
+                subn(match => (string?)Builtins.__invoke(repl, [match]) ?? "", @string, count);
 
-            (string, long) Substitute(Func<Match, string> repl, string s, long count)
+            (string, long) Substitute(Action<StringBuilder, NetMatch, StringOffsets> appendReplacement, string s, long count)
             {
                 if (count < 0) return (s, 0);
                 var sb = new StringBuilder();
@@ -235,7 +236,7 @@ namespace Typhon.Stdlib
                 {
                     if (count > 0 && n >= count) break;
                     sb.Append(s, last, m.Index - last);
-                    sb.Append(repl(new Match(m, this, s, 0, null, offsets)));
+                    appendReplacement(sb, m, offsets);
                     last = m.Index + m.Length;
                     n++;
                 }
@@ -435,7 +436,7 @@ namespace Typhon.Stdlib
             }
             public string? lastgroup => lastindex is long li ? re.groupindex.FirstOrDefault(kv => kv.Value == li).Key : null;
 
-            public string expand(string template) => Template.Parse(template, re).Expand(this);
+            public string expand(string template) => Template.Parse(template, re).Expand(_m);
 
             public string __repr__() => $"<re.Match object; span=({start()}, {end()}), match={Builtins.repr(group())}>";
             public override string ToString() => __repr__();
@@ -496,12 +497,26 @@ namespace Typhon.Stdlib
                 return t;
             }
 
-            public string Expand(Match m)
+            public void Append(StringBuilder output, NetMatch match)
+            {
+                foreach (var part in _parts)
+                {
+                    if (part is string literal) output.Append(literal);
+                    else
+                    {
+                        int group = (int)part;
+                        if (group < 0) throw new IndexOutOfRangeException("no such group");
+                        output.Append(match.Groups[group].ValueSpan);
+                    }
+                }
+            }
+
+            public string Expand(NetMatch match)
             {
                 if (_parts.Count == 1 && _parts[0] is string only) return only;
-                var sb = new StringBuilder();
-                foreach (var part in _parts) sb.Append(part is string s ? s : m.group((long)(int)part) ?? "");
-                return sb.ToString();
+                var output = new StringBuilder();
+                Append(output, match);
+                return output.ToString();
             }
         }
 

@@ -1,0 +1,8 @@
+('A:😀|😀A B:|B 😀C', 2)
+B:|B
+no matches
+😀A
+-😀-B
+(b'\xffB B', 2)
+b'B'
+a b

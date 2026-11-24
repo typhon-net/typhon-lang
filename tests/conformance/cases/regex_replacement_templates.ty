@@ -1,0 +1,19 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import re
+
+pattern = re.compile(r"(?P<label>😀)?([A-Z])")
+replacement = r"\2:\g<label>|\g<0>"
+print(pattern.subn(replacement, "😀A B 😀C", count=2))
+match = pattern.search("B")
+print(match.expand(replacement))
+print(pattern.sub(replacement, "no matches"))
+print(pattern.sub(replacement, "😀A", count=-1))
+print(re.sub(r"(?=.)", "-", "😀B"))
+
+binary = re.compile(rb"(?P<label>\xff)?(B)")
+print(binary.subn(rb"\g<label>\2", b"\xffB B"))
+byte_match = binary.search(b"B")
+print(byte_match.expand(rb"\g<label>\2"))
+print(pattern.sub(lambda found: found.group(2).lower(), "😀A B"))
