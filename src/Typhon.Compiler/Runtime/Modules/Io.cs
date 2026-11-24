@@ -17,6 +17,7 @@ namespace Typhon.Stdlib
     using System.Collections;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Runtime.InteropServices;
     using System.Text;
     using Typhon.Runtime;
 
@@ -214,7 +215,7 @@ namespace Typhon.Stdlib
             public PyByteArray getbuffer() => new PyByteArray(S.ToArray());
             public override PyBytes read(long size = -1) => StreamOps.Read(S, size);
             public override PyBytes read1(long size = -1) => read(size);
-            public override long readinto(PyByteArray b) => StreamOps.ReadInto(S, b);
+            public override long readinto(PyByteArray b) => S.Read(CollectionsMarshal.AsSpan(b.Buffer));
             public override PyBytes readline(long size = -1) => StreamOps.ReadLine(S, size);
             public PyBytes peek(long size = 0) { long pos = S.Position; var r = StreamOps.Read(S, size <= 0 ? 1 : size); _ms.Position = pos; return r; }
             public override long write(PyBytes b) => StreamOps.Write(S, b.Data);

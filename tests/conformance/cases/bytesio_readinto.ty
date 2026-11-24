@@ -1,0 +1,19 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+
+stream = io.BytesIO(b"\xff\x00ABC")
+buffer = bytearray(b"abcd")
+empty = bytearray()
+print(stream.readinto(empty), stream.tell())
+print(stream.readinto(buffer), stream.tell(), buffer.hex())
+print(stream.readinto1(buffer), stream.tell(), buffer.hex())
+print(stream.readinto(buffer), stream.tell(), buffer.hex())
+stream.seek(12)
+print(stream.readinto(buffer), stream.tell(), buffer.hex())
+stream.close()
+try:
+    stream.readinto(empty)
+except ValueError as error:
+    print(type(error).__name__)
