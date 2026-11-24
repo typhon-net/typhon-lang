@@ -1,0 +1,52 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+import json
+
+scores: list[object] = [1, -2, 3.5]
+record = {"id": 17, "ok": True, "name": "café Δelta", "scores": scores, "tags": ["one", "two"], "next": None}
+document = '{"id":17,"ok":true,"name":"café Δelta","scores":[1,-2,3.5],"tags":["one","two"],"next":null}'
+records = [record] * 256
+documents = "[" + ",".join([document] * 256) + "]"
+
+
+def stream_roundtrip() -> object:
+    with io.StringIO() as stream:
+        json.dump(records, stream, ensure_ascii=False, separators=(",", ":"))
+        stream.seek(0)
+        return json.load(stream)
+
+
+def verify(case: str) -> str:
+    if case == "loads-small":
+        return repr(json.loads(document))
+    if case == "dumps-small":
+        return repr(json.dumps(record))
+    if case == "loads-large":
+        return repr(json.loads(documents))
+    if case == "dumps-large":
+        return repr(json.dumps(records, ensure_ascii=False, separators=(",", ":")))
+    return repr(stream_roundtrip())
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "loads-small":
+        for index in range(repetitions):
+            checksum += len(json.loads(document))
+    elif case == "dumps-small":
+        for index in range(repetitions):
+            if json.dumps(record).startswith('{"id": 17,'):
+                checksum += 1
+    elif case == "loads-large":
+        for index in range(repetitions):
+            checksum += len(json.loads(documents))
+    elif case == "dumps-large":
+        for index in range(repetitions):
+            if json.dumps(records, ensure_ascii=False, separators=(",", ":")).startswith('[{"id":17,'):
+                checksum += 1
+    else:
+        for index in range(repetitions):
+            checksum += len(stream_roundtrip())
+    return checksum

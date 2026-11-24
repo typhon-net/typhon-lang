@@ -1,0 +1,86 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+
+short_text = "id=17 note=hello\n" * 16
+text = "id=17 café Δelta\r\nnext line\rended\n" * 64
+encoded_text = text.encode("utf-8")
+binary = (b"\x00\x17Typhon\xff" * 8192) + b"end"
+
+
+def prepare() -> None:
+    with open("payload.bin", "wb") as stream:
+        stream.write(binary)
+
+
+def decode() -> str:
+    with io.TextIOWrapper(io.BytesIO(encoded_text), encoding="utf-8", newline=None) as stream:
+        return stream.read()
+
+
+def encode() -> bytes:
+    buffer = io.BytesIO()
+    with io.TextIOWrapper(buffer, encoding="utf-8", newline="\r\n") as stream:
+        stream.write(text)
+        stream.flush()
+        return buffer.getvalue()
+
+
+def read_file() -> bytes:
+    with io.open("payload.bin", "rb", buffering=8192) as stream:
+        return stream.read()
+
+
+def verify(case: str) -> str:
+    if case == "stringio-read-one":
+        with io.StringIO(short_text) as stream:
+            pieces: list[str] = []
+            for index in range(len(short_text)):
+                pieces.append(stream.read(1))
+            return repr("".join(pieces))
+    if case == "bytesio-readinto":
+        buffer = bytearray(4096)
+        with io.BytesIO(binary) as source:
+            with io.BytesIO() as result:
+                count = source.readinto(buffer)
+                while count > 0:
+                    result.write(buffer[:count])
+                    count = source.readinto(buffer)
+                return result.getvalue().hex()
+    if case == "text-decode":
+        return repr(decode())
+    if case == "text-encode":
+        return encode().hex()
+    return read_file().hex()
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "stringio-read-one":
+        for index in range(repetitions):
+            with io.StringIO(short_text) as stream:
+                character = stream.read(1)
+                while character != "":
+                    if character == "l":
+                        checksum += 1
+                    character = stream.read(1)
+    elif case == "bytesio-readinto":
+        buffer = bytearray(4096)
+        for index in range(repetitions):
+            with io.BytesIO(binary) as stream:
+                count = stream.readinto(buffer)
+                while count > 0:
+                    checksum += count + buffer[0]
+                    count = stream.readinto(buffer)
+    elif case == "text-decode":
+        for index in range(repetitions):
+            if decode().endswith("next line\nended\n"):
+                checksum += 1
+    elif case == "text-encode":
+        for index in range(repetitions):
+            checksum += len(encode())
+    else:
+        for index in range(repetitions):
+            checksum += len(read_file())
+    return checksum

@@ -1,0 +1,50 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import re
+
+patterns = [r"^[a-z]+-" + str(i) + r"\d{2}$" for i in range(180)]
+log_pattern = re.compile(r"^(INFO|WARN|ERROR) (\w+): (.+)$")
+log_lines = ["INFO index: complete", "WARN worker: retry", "continuation line", "ERROR store: offline"]
+word_pattern = re.compile(r"\w+")
+words = "café Δέλτα résumé_42 español 123 東京 ! " * 16
+redaction_pattern = re.compile(r"\b(token|account)=[^\s,]+")
+message = "id=17 token=abc, account=café role=read\n" * 16
+
+
+def verify(case: str) -> str:
+    if case == "compile-patterns":
+        return repr([re.compile(p).fullmatch("worker-" + str(i) + "42") is not None
+                     for i, p in enumerate(patterns)])
+    if case == "search-logs":
+        captures: list[tuple[str, str, str]] = []
+        for line in log_lines:
+            match = log_pattern.search(line)
+            if match is not None:
+                captures.append((match.group(1), match.group(2), match.group(3)))
+        return repr(captures)
+    if case == "findall-unicode":
+        return repr(word_pattern.findall(words))
+    return repr(redaction_pattern.sub(r"\1=<redacted>", message))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "compile-patterns":
+        re.purge()
+        for index in range(repetitions):
+            if re.compile(patterns[index]) is not None:
+                checksum += 1
+    elif case == "search-logs":
+        for index in range(repetitions):
+            found = log_pattern.search(log_lines[index % 4])
+            if found is not None and found.group(1) == "WARN":
+                checksum += 1
+    elif case == "findall-unicode":
+        for index in range(repetitions):
+            checksum += len(word_pattern.findall(words))
+    else:
+        for index in range(repetitions):
+            if redaction_pattern.sub(r"\1=<redacted>", message).startswith("id=17 token=<redacted>"):
+                checksum += 1
+    return checksum

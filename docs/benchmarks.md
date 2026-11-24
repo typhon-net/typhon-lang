@@ -26,6 +26,41 @@ and [RESULTS_LINUX.md](../benchmarks/RESULTS_LINUX.md) (Linux, incl. Codon and P
 * **NumPy programs: rough parity** (geometric mean 1.04x JIT, 1.13x AOT, each side in its faster thread setting).
   Typhon.NumPy wins element loops and broadcasting; NumPy wins matrix multiply and dense linear algebra (BLAS/LAPACK).
 
+## Standard library backend benchmarks
+
+The backend suite runs the same fixed workloads against pinned CPython, Typhon's current managed backend and the
+upstream Python source compiled by Typhon when it can be loaded. An unavailable source backend is recorded with its
+diagnostic. Run it with the oracle's Python and a Release CLI.
+
+```sh
+export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"
+.venv/bin/python benchmarks/stdlib/run.py \
+  --typhon src/Typhon.Cli/bin/Release/net11.0/typhon \
+  --out artifacts/stdlib-baseline
+```
+
+Pass module names to select a subset. Pass `--candidate PATH` to compare a second Typhon build in the same run. The
+output directory holds each generated entry script, diagnostics, and JSON measurements. Use a fresh directory for each run.
+
+| Module | Fixed workloads | Operations per measured batch |
+|---|---|---|
+| `re` | Uncached pattern compilation, precompiled log searches, Unicode token extraction, substitution with captures | 180, 4,096, 320, 512 |
+| `io` | `StringIO.read(1)`, `BytesIO.readinto` with a reused 4 KiB buffer, UTF-8 decoding with universal newlines, UTF-8 encoding with CRLF translation, buffered file reads | 128, 512, 256, 256, 256 |
+| `json` | Loads and dumps of one mixed record, loads and dumps of a 256-record document, stream round trips | 4,096, 4,096, 48, 48, 24 |
+
+Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
+batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,
+input and binary hashes, and individual samples.
+
+The defaults use three fresh processes per backend and rotate their order. Each process runs three warmup batches and
+five measured batches per case. Warmed time and .NET calling-thread allocation are reported separately from process
+startup. The first Typhon launch uses an empty script cache and includes compilation. Subsequent startup measurements
+use that cache with the compile server disabled. Buffered file reads use a generated local payload and the warmed OS
+cache. `io` uses CPython's `_pyio` source for the source-backend comparison because `Lib/io.py` forwards to `_io`.
+
+Create a workload fixture and register its fixed cases before changing a module. Compare the measured cases individually
+and use the same inputs and process counts on both builds. Use the module's conformance cases to check public behavior.
+
 ## Pure Python programs (Windows)
 
 | Program | CPython | Typhon JIT | Typhon AOT | Speed-up JIT | Speed-up AOT | RAM CPython | RAM JIT | RAM AOT |
