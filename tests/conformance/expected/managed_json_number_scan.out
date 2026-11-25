@@ -1,0 +1,24 @@
+0
+8000000000000000
+3fb999999999999a
+bfb999999999999a
+3d06849b86a12b9b
+42d6bcc41e8ffffa
+430c6bf52633ffff
+3ff0000000000000
+3ff0000000000001
+9223372036854775807
+-9223372036854775808
+9223372036854775808
+-9223372036854775809
+7ff0000000000000
+fff0000000000000
+0000000000000000
+8000000000000000
+[{},{"count":9,"pa\\th":"first"},{"count":10,"pa\\th":"second"},{"pa\\th":"moved","count":12},null,{"count":[0,{"count":-0.5}]}]
+Expecting value 0
+Extra data 1
+Extra data 1
+Extra data 1
+Expecting ',' delimiter 2
+Expecting value 11

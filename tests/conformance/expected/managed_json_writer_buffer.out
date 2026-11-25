@@ -1,0 +1,21 @@
+0 True 32 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+0 False 11 True '"\\"\\\\\\n\xe9\U0001f600\udc00"'
+254 True 286 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+254 False 265 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+255 True 287 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+255 False 266 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+256 True 288 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+256 False 267 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+511 True 543 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+511 False 522 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+513 True 545 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+513 False 524 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+4097 True 4129 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+4097 False 4108 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+70001 True 70033 True '\\\\n\\u00e9\\ud83d\\ude00\\udc00"'
+70001 False 70012 True 'aaaaaaaaaaaaaaaaaa\\"\\\\\\n\xe9\U0001f600\udc00"'
+['a', 'z'] 2499 True
+[-0.0, 1.0, -12.5, 0.0001, 9.999999999999999e-05, 9999999999999998.0, 1e+16]
+{"1.25": -0.5, "9999999999999998.0": 1e-07}
+Out of range float values are not JSON compliant: nan
+xxxxxxx"}

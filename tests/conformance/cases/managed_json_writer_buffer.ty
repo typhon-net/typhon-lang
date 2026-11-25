@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import json
+
+
+class Message:
+    pass
+
+
+def encode_message(value: object) -> str:
+    return json.dumps({"text": 'abc"\\' * 160}, separators=(",", ":"))
+
+
+for size in [0, 254, 255, 256, 511, 513, 4097, 70001]:
+    value = "a" * size + '\"\\\n' + "é😀" + chr(0xdc00)
+    for ascii_only in [True, False]:
+        encoded = json.dumps(value, ensure_ascii=ascii_only)
+        print(size, ascii_only, len(encoded), json.loads(encoded) == value, ascii(encoded[-28:]))
+
+items = {"z": Message(), "a": "x" * 700}
+text = json.dumps(items, sort_keys=True, indent=2, default=encode_message)
+decoded = json.loads(text)
+print(list(decoded), len(text), json.loads(decoded["z"])["text"] == 'abc"\\' * 160)
+
+print(json.dumps([-0.0, 1.0, -12.5, 0.0001, 9.999999999999999e-05, 9999999999999998.0, 1e16]))
+print(json.dumps({1.25: -0.5, 9999999999999998.0: 1e-7}))
+
+try:
+    json.dumps(["x" * 700, float("nan")], allow_nan=False)
+except ValueError as error:
+    print(str(error))
+print(json.dumps({"after": "x" * 700})[-9:])

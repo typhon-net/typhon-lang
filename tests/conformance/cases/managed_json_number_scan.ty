@@ -1,0 +1,36 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import json
+import struct
+
+for text in (
+    "-0", "-0.0", "0.1", "-0.1", "0.00000000000001",
+    "99999999999999.9", "999999999999999.9",
+    "1.00000000000000011102230246251565404236316680908203125",
+    "1.00000000000000011102230246251565404236316680908203126",
+    "9223372036854775807", "-9223372036854775808",
+    "9223372036854775808", "-9223372036854775809",
+    "1e400", "-1e400", "1e-400", "-1e-400",
+):
+    value = json.loads(text)
+    if isinstance(value, float):
+        print(struct.pack(">d", value).hex())
+    else:
+        print(value)
+
+records = r'''[
+    {},
+    {"count": 9, "pa\\th": "first"},
+    {"count": 10, "pa\u005cth": "second"},
+    {"pa\\th": "moved", "count": 11, "count": 12},
+    null,
+    {"count": [0, {"count": -0.5}]}
+]'''
+print(json.dumps(json.loads(records), separators=(",", ":")))
+
+for malformed in ("-", "01", "1.", "1e+", "[1e-]", '{"number": -}'):
+    try:
+        json.loads(malformed)
+    except json.JSONDecodeError as error:
+        print(error.msg, error.pos)

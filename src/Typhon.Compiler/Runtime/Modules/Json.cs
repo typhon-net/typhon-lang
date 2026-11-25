@@ -53,9 +53,13 @@ namespace Typhon.Stdlib
             string? ind = indent switch { null => null, string s => s, _ => new string(' ', (int)Math.Max(0, Convert.ToInt64(indent, CultureInfo.InvariantCulture))) };
             string item = ind == null ? ", " : ",", key = ": ";
             if (separators is ITuple sep && sep.Length == 2) { item = (string)sep[0]!; key = (string)sep[1]!; }
-            var sb = new StringBuilder();
-            new Writer(sb, ind, item, key, skipkeys, ensure_ascii, allow_nan, sort_keys, @default).Write(obj, 0);
-            return sb.ToString();
+            var writer = new Writer(stackalloc char[256], ind, item, key, skipkeys, ensure_ascii, allow_nan, sort_keys, @default);
+            try
+            {
+                writer.Write(obj, 0);
+                return writer.GetResult();
+            }
+            finally { writer.Dispose(); }
         }
 
         public static void dump(object? obj, object fp, bool skipkeys = false, bool ensure_ascii = true, bool check_circular = true, bool allow_nan = true,
@@ -101,32 +105,72 @@ namespace Typhon.Stdlib
             return ByteOps.Decode(data, encoding, "surrogatepass");
         }
 
-        sealed class Writer
+        ref struct Writer
         {
             // The printable ASCII range with the two JSON escape characters omitted.
             static readonly SearchValues<char> PlainAscii = SearchValues.Create(
                 " !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
 
-            readonly StringBuilder _sb; readonly string? _indent; readonly string _item, _key;
+            // Keep larger or many simultaneous documents from occupying the pool after encoding.
+            static readonly ArrayPool<char> Buffers = ArrayPool<char>.Create(maxArrayLength: 64 * 1024, maxArraysPerBucket: 8);
+            Span<char> _buffer;
+            char[]? _rented;
+            int _length;
+            readonly string? _indent; readonly string _item, _key;
             readonly bool _skipkeys, _ascii, _allowNan, _sort; readonly object? _default;
-            public Writer(StringBuilder sb, string? indent, string item, string key, bool skipkeys, bool ascii, bool allowNan, bool sort, object? @default)
+            public Writer(Span<char> output, string? indent, string item, string key, bool skipkeys, bool ascii, bool allowNan, bool sort, object? @default)
             {
-                _sb = sb; _indent = indent; _item = item; _key = key; _skipkeys = skipkeys; _ascii = ascii; _allowNan = allowNan; _sort = sort; _default = @default;
+                _buffer = output;
+                _indent = indent; _item = item; _key = key; _skipkeys = skipkeys; _ascii = ascii; _allowNan = allowNan; _sort = sort; _default = @default;
+            }
+
+            public string GetResult() => _buffer[.._length].ToString();
+            public void Dispose() { if (_rented != null) Buffers.Return(_rented); }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            void Grow(int count)
+            {
+                int needed = checked(_length + count);
+                int capacity = _buffer.Length <= int.MaxValue / 2 ? Math.Max(needed, _buffer.Length * 2) : needed;
+                var next = Buffers.Rent(capacity);
+                _buffer[.._length].CopyTo(next);
+                if (_rented != null) Buffers.Return(_rented);
+                _rented = next;
+                _buffer = next;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            void Append(char value)
+            {
+                if (_length == _buffer.Length) Grow(1);
+                _buffer[_length++] = value;
+            }
+
+            void Append(string value) => Append(value.AsSpan());
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            void Append(scoped ReadOnlySpan<char> value)
+            {
+                if (value.Length > _buffer.Length - _length) Grow(value.Length);
+                value.CopyTo(_buffer[_length..]);
+                _length += value.Length;
             }
 
             void NewLine(int level)
             {
                 if (_indent == null) return;
-                _sb.Append('\n');
-                for (int i = 0; i < level; i++) _sb.Append(_indent);
+                Append('\n');
+                for (int i = 0; i < level; i++) Append(_indent);
             }
 
+            // A short encode can do most of its work before tiered compilation promotes these loops.
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             public void Write(object? o, int level)
             {
                 switch (o)
                 {
-                    case null: _sb.Append("null"); return;
-                    case bool b: _sb.Append(b ? "true" : "false"); return;
+                    case null: Append("null"); return;
+                    case bool b: Append(b ? "true" : "false"); return;
                     case string s: Quote(s); return;
                     case char ch: Quote(ch.ToString()); return;
                     case double d: Float(d); return;
@@ -134,12 +178,12 @@ namespace Typhon.Stdlib
                     case long n:
                         Span<char> digits = stackalloc char[20];
                         n.TryFormat(digits, out int count, provider: CultureInfo.InvariantCulture);
-                        _sb.Append(digits[..count]);
+                        Append(digits[..count]);
                         return;
                     case int or short or byte or sbyte or ushort or uint or ulong or BigInteger:
-                        _sb.Append(Convert.ToString(o, CultureInfo.InvariantCulture)); return;
-                    case decimal m: _sb.Append(m.ToString(CultureInfo.InvariantCulture)); return;
-                    case Enum e: _sb.Append(Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)); return;
+                        Append(Convert.ToString(o, CultureInfo.InvariantCulture)); return;
+                    case decimal m: Append(m.ToString(CultureInfo.InvariantCulture)); return;
+                    case Enum e: Append(Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)); return;
                     case OrderedDictionary<string, object?> dict when !_sort && _default == null &&
                         dict.GetType() == typeof(OrderedDictionary<string, object?>):
                         WriteStringDict(dict, level);
@@ -174,7 +218,7 @@ namespace Typhon.Stdlib
                     return;
                 }
                 if (o is IEnumerable seq) { WriteList(seq.Cast<object?>().ToList(), level); return; }
-                if (_default != null) { Write(((dynamic)_default)(o), level); return; }
+                if (_default != null) { Write((object?)((dynamic)_default)(o), level); return; }
                 throw NotSerializable(o);
             }
 
@@ -192,53 +236,72 @@ namespace Typhon.Stdlib
                 if (double.IsNaN(d) || double.IsInfinity(d))
                 {
                     if (!_allowNan) throw new ArgumentException("Out of range float values are not JSON compliant: " + Builtins.repr(d));
-                    _sb.Append(double.IsNaN(d) ? "NaN" : d > 0 ? "Infinity" : "-Infinity");
+                    Append(double.IsNaN(d) ? "NaN" : d > 0 ? "Infinity" : "-Infinity");
                     return;
                 }
-                _sb.Append(Builtins.str(d));
+                // In the fixed-point range the runtime's shortest round-trip digits already
+                // have Python's decimal layout. Format directly into a temporary span.
+                double magnitude = Math.Abs(d);
+                if (magnitude is >= 1e-4 and < 1e16)
+                {
+                    Span<char> number = stackalloc char[32];
+                    if (d.TryFormat(number, out int length, "R", CultureInfo.InvariantCulture))
+                    {
+                        var digits = number[..length];
+                        if (!digits.ContainsAny('E', 'e'))
+                        {
+                            Append(digits);
+                            if (!digits.Contains('.')) Append(".0");
+                            return;
+                        }
+                    }
+                }
+                Append(Builtins.str(d));
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             void WriteList(IReadOnlyList<object?> items, int level)
             {
                 int count = items.Count;
-                if (count == 0) { _sb.Append("[]"); return; }
-                _sb.Append('[');
+                if (count == 0) { Append("[]"); return; }
+                Append('[');
                 for (int i = 0; i < count; i++)
                 {
-                    if (i > 0) _sb.Append(_item);
+                    if (i > 0) Append(_item);
                     NewLine(level + 1);
                     Write(items[i], level + 1);
                 }
                 NewLine(level);
-                _sb.Append(']');
+                Append(']');
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             void WriteStringDict(OrderedDictionary<string, object?> dict, int level)
             {
-                if (dict.Count == 0) { _sb.Append("{}"); return; }
-                _sb.Append('{');
+                if (dict.Count == 0) { Append("{}"); return; }
+                Append('{');
                 bool first = true;
                 foreach (var (key, value) in dict)
                     WriteDictionaryItem(key, value, level + 1, ref first);
                 NewLine(level);
-                _sb.Append('}');
+                Append('}');
             }
 
             void WriteDictionaryItem(string key, object? value, int level, ref bool first)
             {
-                if (!first) _sb.Append(_item);
+                if (!first) Append(_item);
                 first = false;
                 NewLine(level);
                 Quote(key);
-                _sb.Append(_key);
+                Append(_key);
                 Write(value, level);
             }
 
             void WriteDict(List<(object Key, object? Value)> pairs, int level)
             {
-                if (pairs.Count == 0) { _sb.Append("{}"); return; }
+                if (pairs.Count == 0) { Append("{}"); return; }
                 if (_sort) pairs = pairs.OrderBy(p => p.Key, Comparer<object>.Create((a, b) => Builtins.compare(a, b))).ToList();
-                _sb.Append('{');
+                Append('{');
                 bool first = true;
                 foreach (var (k, v) in pairs)
                 {
@@ -260,38 +323,53 @@ namespace Typhon.Stdlib
                     WriteDictionaryItem(key, v, level + 1, ref first);
                 }
                 NewLine(level);
-                _sb.Append('}');
+                Append('}');
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             void Quote(string s)
             {
-                _sb.Append('"');
                 ReadOnlySpan<char> remaining = s;
+                int stop = FindEscape(remaining);
+                if (stop < 0)
+                {
+                    int count = remaining.Length + 2;
+                    if (count > _buffer.Length - _length) Grow(count);
+                    var quoted = _buffer.Slice(_length, count);
+                    quoted[0] = '"';
+                    remaining.CopyTo(quoted[1..]);
+                    quoted[^1] = '"';
+                    _length += count;
+                    return;
+                }
+                Append('"');
                 while (!remaining.IsEmpty)
                 {
-                    int stop = _ascii ? remaining.IndexOfAnyExcept(PlainAscii) : remaining.IndexOfAny(StringStops);
                     if (stop < 0)
                     {
-                        _sb.Append(remaining);
+                        Append(remaining);
                         break;
                     }
-                    _sb.Append(remaining[..stop]);
+                    Append(remaining[..stop]);
                     char c = remaining[stop];
                     switch (c)
                     {
-                        case '"': _sb.Append("\\\""); break;
-                        case '\\': _sb.Append("\\\\"); break;
-                        case '\n': _sb.Append("\\n"); break;
-                        case '\r': _sb.Append("\\r"); break;
-                        case '\t': _sb.Append("\\t"); break;
-                        case '\b': _sb.Append("\\b"); break;
-                        case '\f': _sb.Append("\\f"); break;
+                        case '"': Append("\\\""); break;
+                        case '\\': Append("\\\\"); break;
+                        case '\n': Append("\\n"); break;
+                        case '\r': Append("\\r"); break;
+                        case '\t': Append("\\t"); break;
+                        case '\b': Append("\\b"); break;
+                        case '\f': Append("\\f"); break;
                         default: AppendUnicodeEscape(c); break;
                     }
                     remaining = remaining[(stop + 1)..];
+                    stop = FindEscape(remaining);
                 }
-                _sb.Append('"');
+                Append('"');
             }
+
+            int FindEscape(ReadOnlySpan<char> text) => _ascii ? text.IndexOfAnyExcept(PlainAscii) : text.IndexOfAny(StringStops);
 
             void AppendUnicodeEscape(char c)
             {
@@ -303,18 +381,28 @@ namespace Typhon.Stdlib
                 escape[3] = hex[(c >> 8) & 15];
                 escape[4] = hex[(c >> 4) & 15];
                 escape[5] = hex[c & 15];
-                _sb.Append(escape);
+                Append(escape);
             }
         }
 
         sealed class Reader
         {
+            static readonly double[] PowersOfTen = [1d, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
+                1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+
             readonly string _s; int _i;
             public Reader(string s) { _s = s; }
 
             JSONDecodeError Error(string msg, int at) => new JSONDecodeError(msg, _s, at);
 
-            void Ws() { while (_i < _s.Length && (_s[_i] == ' ' || _s[_i] == '\t' || _s[_i] == '\n' || _s[_i] == '\r')) _i++; }
+            char Peek() => (uint)_i < (uint)_s.Length ? _s[_i] : '\0';
+
+            void Ws()
+            {
+                int i = _i;
+                while ((uint)i < (uint)_s.Length && _s[i] is ' ' or '\t' or '\r' or '\n') i++;
+                _i = i;
+            }
 
             public object? ReadDocument()
             {
@@ -325,13 +413,14 @@ namespace Typhon.Stdlib
                 return v;
             }
 
-            object? Value()
+            // Parse with optimized code from the first document, including recursive container loops.
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+            object? Value(OrderedDictionary<string, object?>? previous = null)
             {
-                if (_i >= _s.Length) throw Error("Expecting value", _i);
-                char c = _s[_i];
+                char c = Peek();
                 switch (c)
                 {
-                    case '{': return Object();
+                    case '{': return Object(previous);
                     case '[': return Array();
                     case '"': _i++; return Str(_i - 1);
                     case 'n' when Lit("null"): return null;
@@ -348,33 +437,86 @@ namespace Typhon.Stdlib
 
             bool Lit(string word)
             {
-                if (string.CompareOrdinal(_s, _i, word, 0, word.Length) != 0) return false;
+                if (!_s.AsSpan(_i).StartsWith(word.AsSpan(), StringComparison.Ordinal)) return false;
                 _i += word.Length;
                 return true;
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             object Number()
             {
-                int start = _i;
-                if (_s[_i] == '-') _i++;
-                if (_i >= _s.Length || !char.IsAsciiDigit(_s[_i])) throw Error("Expecting value", start);
-                if (_s[_i] == '0') _i++; else while (_i < _s.Length && char.IsAsciiDigit(_s[_i])) _i++;
-                bool isFloat = false;
-                if (_i + 1 < _s.Length && _s[_i] == '.' && char.IsAsciiDigit(_s[_i + 1])) { isFloat = true; _i++; while (_i < _s.Length && char.IsAsciiDigit(_s[_i])) _i++; }
-                if (_i < _s.Length && (_s[_i] == 'e' || _s[_i] == 'E'))
+                ReadOnlySpan<char> input = _s.AsSpan(_i);
+                bool negative = input[0] == '-';
+                int first = negative ? 1 : 0;
+                if (first >= input.Length || !char.IsAsciiDigit(input[first])) throw Error("Expecting value", _i);
+                ulong mantissa = (uint)(input[first] - '0');
+                int end = first + 1;
+                if (mantissa != 0) mantissa = Digits(input, ref end, mantissa);
+
+                int wholeDigits = end - first;
+                int fractionDigits = 0;
+                if (end + 1 < input.Length && input[end] == '.' && char.IsAsciiDigit(input[end + 1]))
                 {
-                    int save = _i++;
-                    if (_i < _s.Length && (_s[_i] == '+' || _s[_i] == '-')) _i++;
-                    if (_i < _s.Length && char.IsAsciiDigit(_s[_i])) { isFloat = true; while (_i < _s.Length && char.IsAsciiDigit(_s[_i])) _i++; }
-                    else _i = save;
+                    int fraction = ++end;
+                    mantissa = Digits(input, ref end, mantissa);
+                    fractionDigits = end - fraction;
                 }
-                ReadOnlySpan<char> text = _s.AsSpan(start, _i - start);
-                if (isFloat) return double.Parse(text, CultureInfo.InvariantCulture);
-                if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l)) return l;
+
+                int numberEnd = end;
+                if (end < input.Length && input[end] is 'e' or 'E')
+                {
+                    int exponent = end + 1;
+                    if (exponent < input.Length && input[exponent] is '+' or '-') exponent++;
+                    int digits = exponent;
+                    while (exponent < input.Length && char.IsAsciiDigit(input[exponent])) exponent++;
+                    if (exponent > digits) end = exponent;
+                }
+                _i += end;
+
+                if (end != numberEnd || fractionDigits != 0)
+                {
+                    // With at most 15 digits, both operands are exact doubles, so the division rounds once.
+                    if (end == numberEnd && wholeDigits + fractionDigits <= 15)
+                    {
+                        double value = mantissa;
+                        return (negative ? -value : value) / PowersOfTen[fractionDigits];
+                    }
+                    return double.Parse(input[..end], CultureInfo.InvariantCulture);
+                }
+                if (wholeDigits < 19) return negative ? -(long)mantissa : (long)mantissa;
+                ReadOnlySpan<char> text = input[..end];
+                if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value64)) return value64;
                 return BigInteger.Parse(text, CultureInfo.InvariantCulture);
             }
 
-            string Str(int quote)
+            static ulong Digits(ReadOnlySpan<char> input, ref int end, ulong value)
+            {
+                int i = end;
+                for (; i < input.Length; i++)
+                {
+                    uint digit = (uint)(input[i] - '0');
+                    if (digit > 9) break;
+                    // The caller uses the original span when the digit count exceeds the fast-path limit.
+                    value = unchecked(10 * value + digit);
+                }
+                end = i;
+                return value;
+            }
+
+            string Str(int quote, string? previous = null)
+            {
+                ReadOnlySpan<char> remaining = _s.AsSpan(_i);
+                int stop = remaining.IndexOfAny(StringStops);
+                if (stop >= 0 && remaining[stop] == '"')
+                {
+                    _i += stop + 1;
+                    var value = remaining[..stop];
+                    return previous != null && value.SequenceEqual(previous.AsSpan()) ? previous : value.ToString();
+                }
+                return EscapedString(quote);
+            }
+
+            string EscapedString(int quote)
             {
                 StringBuilder? sb = null;
                 while (true)
@@ -412,43 +554,52 @@ namespace Typhon.Stdlib
                 }
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             object Array()
             {
                 var list = new List<object?>();
+                // Adjacent objects can reuse the previous record's keys when their text and order match.
+                OrderedDictionary<string, object?>? previous = null;
                 _i++;
                 Ws();
-                if (_i < _s.Length && _s[_i] == ']') { _i++; return list; }
+                if (Peek() == ']') { _i++; return list; }
                 while (true)
                 {
+                    object? item = Value(previous);
+                    list.Add(item);
+                    previous = item as OrderedDictionary<string, object?>;
                     Ws();
-                    list.Add(Value());
-                    Ws();
-                    if (_i < _s.Length && _s[_i] == ',') { _i++; continue; }
-                    if (_i < _s.Length && _s[_i] == ']') { _i++; return list; }
+                    char delimiter = Peek();
+                    if (delimiter == ',') { _i++; Ws(); continue; }
+                    if (delimiter == ']') { _i++; return list; }
                     throw Error("Expecting ',' delimiter", _i);
                 }
             }
 
-            object Object()
+            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+            object Object(OrderedDictionary<string, object?>? previous)
             {
-                var dict = new OrderedDictionary<string, object?>();
                 _i++;
                 Ws();
-                if (_i < _s.Length && _s[_i] == '}') { _i++; return dict; }
+                if (Peek() == '}') { _i++; return new OrderedDictionary<string, object?>(); }
+                var dict = new OrderedDictionary<string, object?>(4);
+                int keyIndex = 0;
                 while (true)
                 {
-                    Ws();
-                    if (_i >= _s.Length || _s[_i] != '"') throw Error("Expecting property name enclosed in double quotes", _i);
+                    if (Peek() != '"') throw Error("Expecting property name enclosed in double quotes", _i);
                     _i++;
-                    string k = Str(_i - 1);
+                    string? previousKey = previous != null && keyIndex < previous.Count ? previous.GetAt(keyIndex).Key : null;
+                    string k = Str(_i - 1, previousKey);
+                    keyIndex++;
                     Ws();
-                    if (_i >= _s.Length || _s[_i] != ':') throw Error("Expecting ':' delimiter", _i);
+                    if (Peek() != ':') throw Error("Expecting ':' delimiter", _i);
                     _i++;
                     Ws();
                     dict[k] = Value();
                     Ws();
-                    if (_i < _s.Length && _s[_i] == ',') { _i++; continue; }
-                    if (_i < _s.Length && _s[_i] == '}') { _i++; return dict; }
+                    char delimiter = Peek();
+                    if (delimiter == ',') { _i++; Ws(); continue; }
+                    if (delimiter == '}') { _i++; return dict; }
                     throw Error("Expecting ',' delimiter", _i);
                 }
             }

@@ -31,3 +31,23 @@ def find_with_pattern(pattern: str, text: str) -> None:
 find_with_pattern(r".", text)
 find_with_pattern(r"(😀)|(B)", text)
 print(re.compile(r"(😀)?B").findall("AB😀B"))
+
+# Check the same results before and after repeatedly using a pattern.
+hot = re.compile(r"(?<=A)😀|\Z")
+repeated = text * 96
+expected = ["😀"] * 96 + [""]
+correct = 0
+for _ in range(180):
+    if hot.findall(repeated) == expected:
+        correct += 1
+print(correct)
+print(hot.findall(text, 1, 2))
+print(hot.findall(text, 4, 3))
+find_with_pattern(r"(?<=A)😀|\Z", text)
+
+# The empty pattern must still skip positions inside surrogate pairs.
+empty_count = 0
+for _ in range(40):
+    empty_count += len(empty.findall(repeated))
+print(empty_count)
+print(empty.findall(text, 1, 3))

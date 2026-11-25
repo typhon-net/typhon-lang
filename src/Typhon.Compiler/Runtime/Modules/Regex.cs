@@ -15,7 +15,9 @@ namespace Typhon.Stdlib
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Runtime.CompilerServices;
     using System.Text;
+    using System.Threading;
     using Typhon.Runtime;
     using NetRegex = System.Text.RegularExpressions.Regex;
     using NetMatch = System.Text.RegularExpressions.Match;
@@ -119,6 +121,8 @@ namespace Typhon.Stdlib
 
         internal sealed class Pattern : IPyRepr
         {
+            const int CompileFindAllAfterMatches = 16_384;
+
             public readonly string pattern;
             public readonly long flags;
             public readonly long groups;
@@ -127,6 +131,8 @@ namespace Typhon.Stdlib
             readonly RegexOptions _options;
             readonly NetRegex _search;
             NetRegex? _anchored, _full;
+            NetRegex? _compiledFindAll;
+            long _interpretedFindAllMatches;
 
             public Pattern(string pattern, long flags, bool binary = false)
             {
@@ -197,6 +203,18 @@ namespace Typhon.Stdlib
                 foreach (var m in All(@string, pos, endpos, offsets)) yield return new Match(m, this, @string, pos, endpos, offsets);
             }
 
+            void RecordFindAllMatches(int count)
+            {
+                if (!RuntimeFeature.IsDynamicCodeCompiled || count == 0 ||
+                    Volatile.Read(ref _interpretedFindAllMatches) >= CompileFindAllAfterMatches) return;
+
+                // Pay for generating and JIT-compiling the regex only after repeated matching work.
+                int credited = Math.Min(count, CompileFindAllAfterMatches / 4);
+                long total = Interlocked.Add(ref _interpretedFindAllMatches, credited);
+                if (total >= CompileFindAllAfterMatches && total - credited < CompileFindAllAfterMatches)
+                    Volatile.Write(ref _compiledFindAll, new NetRegex(_translated, _options | RegexOptions.Compiled));
+            }
+
             List<T> FindAllWithoutCaptures<T>(string s, long pos, long? endpos, Func<string, T> convert)
             {
                 var result = new List<T>();
@@ -210,12 +228,14 @@ namespace Typhon.Stdlib
                 }
 
                 // Keep the prefix visible to lookbehind and anchors. Enumerate just the match offsets.
-                foreach (var match in _search.EnumerateMatches(s.AsSpan(0, end), start))
+                var compiled = Volatile.Read(ref _compiledFindAll);
+                foreach (var match in (compiled ?? _search).EnumerateMatches(s.AsSpan(0, end), start))
                 {
                     // After an empty match .NET advances one code unit, which can be inside a surrogate pair.
                     if (match.Length == 0 && match.Index > 0 && char.IsSurrogatePair(s, match.Index - 1)) continue;
                     result.Add(convert(s.Substring(match.Index, match.Length)));
                 }
+                if (compiled == null) RecordFindAllMatches(result.Count);
                 return result;
             }
 
