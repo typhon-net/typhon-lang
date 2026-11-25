@@ -1,0 +1,82 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+
+tree_root = "os-bench-tree"
+
+def fill_directory(directory: str, prefix: str, file_count: int):
+    for index in range(file_count):
+        path = os.path.join(directory, prefix + "-payload-" + str(index) + ".txt")
+        with open(path, "wb") as raw:
+            raw.write(b"Typhon\n")
+
+def prepare():
+    if os.path.isdir(tree_root):
+        return
+    os.mkdir(tree_root)
+    fill_directory(tree_root, "café", 256)
+    for index in range(12):
+        name = "branch-" + str(index)
+        branch = os.path.join(tree_root, name)
+        os.mkdir(branch)
+        fill_directory(branch, name, 24)
+
+def verify(case: str) -> str:
+    if case == "listdir":
+        return repr(sorted(os.listdir(tree_root)))
+    if case == "scandir-full":
+        found: list[tuple[str, bool]] = []
+        entries = os.scandir(tree_root)
+        try:
+            for entry in entries:
+                found.append((entry.name, entry.is_dir()))
+        finally:
+            entries.close()
+        return repr(sorted(found))
+    if case == "scandir-first":
+        entries = os.scandir(tree_root)
+        try:
+            for entry in entries:
+                return repr(os.path.basename(entry.path) == entry.name and len(entry.name) > 0)
+        finally:
+            entries.close()
+        return "False"
+    rows: list[tuple[str, int, int]] = []
+    for directory, children, files in os.walk(tree_root):
+        name: str = os.path.basename(directory)
+        child_count: int = len(children)
+        file_count: int = len(files)
+        rows.append((name, child_count, file_count))
+    return repr(sorted(rows))
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "listdir":
+        for index in range(repetitions):
+            for name in os.listdir(tree_root):
+                checksum += len(name)
+    elif case == "scandir-full":
+        for index in range(repetitions):
+            entries = os.scandir(tree_root)
+            try:
+                for entry in entries:
+                    checksum += len(entry.name)
+                    if entry.is_dir():
+                        checksum += 17
+            finally:
+                entries.close()
+    elif case == "scandir-first":
+        for index in range(repetitions):
+            entries = os.scandir(tree_root)
+            try:
+                for entry in entries:
+                    checksum += 1
+                    break
+            finally:
+                entries.close()
+    else:
+        for index in range(repetitions):
+            for directory, children, files in os.walk(tree_root):
+                checksum += len(os.path.basename(directory)) + len(children) * 17 + len(files)
+    return checksum

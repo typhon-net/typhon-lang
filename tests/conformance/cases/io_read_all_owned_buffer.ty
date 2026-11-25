@@ -1,0 +1,40 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from os.path import join
+from tempfile import TemporaryDirectory
+
+
+def check_read_all(stream, expected: bytes) -> None:
+    print(stream.read() == expected, stream.tell())
+    stream.seek(3)
+    print(stream.read() == expected[3:], stream.tell())
+    print(stream.read() == b"", stream.tell())
+    stream.seek(len(expected) + 5)
+    print(stream.read() == b"", stream.tell())
+
+
+short = b"x\x00y\xffabc"
+long = b"\x00\xffab" * 256
+
+for payload in (short, long):
+    print(len(payload))
+    with io.BytesIO(payload) as stream:
+        check_read_all(stream, payload)
+
+    with TemporaryDirectory() as directory:
+        path = join(directory, "payload.bin")
+        with open(path, "wb") as stream:
+            stream.write(payload)
+        with io.FileIO(path, "rb") as stream:
+            check_read_all(stream, payload)
+        with io.open(path, "rb", buffering=8192) as stream:
+            check_read_all(stream, payload)
+
+with io.BytesIO(long) as stream:
+    saved = stream.read()
+    stream.seek(1)
+    stream.write(b"XY")
+    stream.seek(0)
+    print(saved == long, stream.read() == long[:1] + b"XY" + long[3:], stream.tell())

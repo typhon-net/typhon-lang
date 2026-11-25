@@ -48,6 +48,7 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `io` | `StringIO.read(1)`, `BytesIO.readinto` with a reused 4 KiB buffer, UTF-8 decoding with universal newlines, UTF-8 encoding with CRLF translation, buffered file reads | 128, 512, 256, 256, 256 |
 | `json` | Loads and dumps of one mixed record, loads and dumps of a 256-record document, stream round trips | 4,096, 4,096, 48, 48, 24 |
 | `collections` | Deque FIFO and bounded rotation, Counter construction and top 12, defaultdict grouping, OrderedDict recency, namedtuple construction and field reads | 32,768, 8,192, 64, 1,024, 12,288, 8,192, 32,768 |
+| `os` | Directory name listing, full directory scan, first scan entry, tree traversal | 96, 64, 256, 32 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,

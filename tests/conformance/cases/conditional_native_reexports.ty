@@ -1,0 +1,13 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import conditional_native_exports_fixture as exported
+from conditional_native_exports_fixture import queue as imported_queue
+
+queue = exported.queue([1, 2], maxlen=3)
+print(list(queue), queue.maxlen, type(queue) is imported_queue)
+print(exported.queue is imported_queue)
+print(int(exported.logarithm(16, 2)))
+print(exported.logarithm is getattr(exported, "logarithm"))
+setattr(exported, "queue", list)
+print(exported.queue([9]), imported_queue is getattr(exported, "queue"))

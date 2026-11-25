@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from collections import Counter
+
+empty = Counter()
+print(empty.most_common(), empty.most_common(1))
+
+counts = Counter(["first", "second", "third"])
+counts["first"] = 0
+counts["second"] = -1
+counts["third"] = 0
+print(counts.most_common(), counts.most_common(None), counts.most_common(2))
+print(counts.most_common(0), counts.most_common(-7))
+
+ranked = Counter(["alpha"])
+for index in range(48):
+    ranked["item-" + str(index)] = (index * 5) % 7 - 3
+ranked["alpha"] = 3
+for limit in (1, 3, 6, 7, 12):
+    print(ranked.most_common(limit))
+del ranked["alpha"]
+ranked["alpha"] = 3
+print(ranked.most_common(3))
+print(len(ranked.most_common(9223372036854775807)), ranked.most_common()[:3])

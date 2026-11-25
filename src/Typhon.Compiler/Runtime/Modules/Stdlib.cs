@@ -46,8 +46,28 @@ namespace Typhon.Runtime
         public void subtract(IDictionary<T, long> counts) { foreach (var kv in counts) base[kv.Key] = this[kv.Key] - kv.Value; }
         public List<(T, long)> most_common(long? n = null)
         {
-            var ordered = this.OrderByDescending(kv => kv.Value).Select(kv => (kv.Key, kv.Value)); // OrderBy is stable: ties keep insertion order
-            return (n == null ? ordered : ordered.Take((int)Math.Max(0, Math.Min(n.Value, int.MaxValue)))).ToList();
+            if (n is <= 0 || Count == 0) return [];
+            int limit = (int)Math.Min(n ?? Count, Count);
+            // Reserve heap selection for small prefixes and keep the stable LINQ ordering for larger ranks.
+            if (limit > 16 || limit > Count / 16)
+            {
+                var ordered = this.OrderByDescending(item => item.Value).Select(item => (item.Key, item.Value));
+                return (limit == Count ? ordered : ordered.Take(limit)).ToList();
+            }
+
+            var top = new PriorityQueue<(T, long), (long Count, int ReverseOrder)>(limit);
+            int ordinal = 0;
+            foreach (var (key, count) in this)
+            {
+                // Evict later entries first when counts tie.
+                var priority = (count, -ordinal++);
+                if (top.Count < limit) top.Enqueue((key, count), priority);
+                else top.EnqueueDequeue((key, count), priority);
+            }
+            var result = new List<(T, long)>(limit);
+            while (top.TryDequeue(out var item, out _)) result.Add(item);
+            result.Reverse();
+            return result;
         }
         public IEnumerable<T> elements() { foreach (var kv in this) for (long i = 0; i < kv.Value; i++) yield return kv.Key; }
         object IPyMissingKey.GetMissingKey(object key) => 0L;
@@ -171,7 +191,9 @@ namespace Typhon.Runtime
         {
             if (_count < _items.Length) return;
             var bigger = new T[_items.Length * 2];
-            for (int i = 0; i < _count; i++) bigger[i] = _items[(_head + i) % _items.Length];
+            int firstLength = _items.Length - _head;
+            Array.Copy(_items, _head, bigger, 0, firstLength);
+            if (_head != 0) Array.Copy(_items, 0, bigger, firstLength, _head);
             _items = bigger; _head = 0;
         }
         public void append(T x)
@@ -200,9 +222,21 @@ namespace Typhon.Runtime
         public void extendleft(IEnumerable<T> xs) { foreach (var x in xs.ToList()) appendleft(x); }
         public void rotate(long n = 1)
         {
-            if (_count == 0) return;
-            n %= _count; if (n < 0) n += _count;
-            for (long i = 0; i < n; i++) appendleft(pop());
+            if (_count < 2) return;
+            int shift = (int)(n % _count);
+            if (shift == 0) return;
+            if (_count == _items.Length)
+            {
+                _head = (int)((_head - (long)shift + _count) % _count);
+                return;
+            }
+
+            if (shift > _count / 2) shift -= _count;
+            if (shift < -(_count / 2)) shift += _count;
+            if (shift > 0)
+                for (; shift > 0; shift--) appendleft(pop());
+            else
+                for (; shift < 0; shift++) append(popleft());
         }
         public void clear() { _head = 0; _count = 0; }
         public long count(T x) => this.LongCount(y => Builtins.eq(y, x));

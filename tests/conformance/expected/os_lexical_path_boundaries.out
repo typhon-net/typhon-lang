@@ -1,0 +1,14 @@
+'//host/folder/../name' '//host/name' ('//host/folder/..', 'name')
+'///a/./b' '/a/b' ('///a/.', 'b')
+'a/../../b' '../b' ('a/../..', 'b')
+'' '.' ('', '')
+'/root/' '/root' ('/root', '')
+relative/leaf
+/reset/name
+C:\root\tail
+C:\reset\leaf
+\\server\share\folder\name
+'C:relative' 'C:relative' ('C:', 'relative')
+'C:/a/../b' 'C:\\b' ('C:', '/a/../b')
+'\\\\server\\share\\folder' '\\\\server\\share\\folder' ('\\\\server\\share', '\\folder')
+'\\dir' '\\dir' ('', '\\dir')

@@ -1,0 +1,9 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import re
+
+compile_regex = getattr(re, "compile")
+print(compile_regex("abc", flags=max(0, 2)).fullmatch("ABC") is not None)
+print(compile_regex("abc", flags=min(2, 0)).fullmatch("ABC") is not None)
+print(compile_regex("abc", flags=re.IGNORECASE).fullmatch("ABC") is not None)

@@ -922,6 +922,9 @@ namespace Typhon.Compiler.Emit
             if (DottedName(a.Target) is string exportOwner && ModuleRef(exportOwner) is ModuleInfo source &&
                 RuntimeReExport(source, a.Name) is var export && export.Module != null && StdlibType(export.Module) is string exportMeta)
             {
+                // A conditional import binds a Python value in the source module's namespace.
+                if (!IsAttributeStore(a) && UsesRuntimeProjectMember(source, a.Name))
+                    return RuntimeProjectMember(source, a.Name);
                 string runtimeOwner = CsTypeName(exportMeta);
                 string module = $"global::Typhon.Runtime.PyModule.Of(typeof({runtimeOwner}), {CsString(PublicModule(export.Module))})";
                 if (!Receivers.Contains(a) && !allowMethodGroup && NativeModuleMethodValue(exportMeta, module, export.Member) is string function)

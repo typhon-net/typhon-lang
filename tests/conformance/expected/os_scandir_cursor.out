@@ -1,0 +1,11 @@
+resume 4 False True
+exhausted 0
+break 4
+closed 0
+context closed 0
+bytes [b'.hidden', b'caf\xc3\xa9', b'folder', b'regular', b'skip'] True
+listdir ['.hidden', 'café', 'folder', 'regular', 'skip']
+pruned ['folder']
+bottom-up ['.', 'folder', 'skip']
+open error regular
+open error missing

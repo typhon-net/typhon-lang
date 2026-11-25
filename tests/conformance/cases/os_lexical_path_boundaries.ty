@@ -1,0 +1,15 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import ntpath
+import posixpath
+
+for value in ("//host/folder/../name", "///a/./b", "a/../../b", "", "/root/"):
+    print(repr(value), repr(posixpath.normpath(value)), posixpath.split(value))
+print(posixpath.join("relative", "", "leaf"))
+print(posixpath.join("folder", "/reset", "name"))
+print(ntpath.join("C:\\root", "C:tail"))
+print(ntpath.join("C:\\root", "\\reset", "leaf"))
+print(ntpath.join("\\\\server\\share", "folder", "name"))
+for value in ("C:relative", "C:/a/../b", "\\\\server\\share\\folder", "\\dir"):
+    print(repr(value), repr(ntpath.normpath(value)), ntpath.splitdrive(value))

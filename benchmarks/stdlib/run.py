@@ -21,14 +21,15 @@ CASES = {
     "re": {"compile-patterns": 180, "search-logs": 4096, "findall-unicode": 320, "substitute": 512},
     "io": {"stringio-read-one": 128, "bytesio-readinto": 512, "text-decode": 256,
            "text-encode": 256, "buffered-file": 256},
+    "json": {"loads-small": 4096, "dumps-small": 4096, "loads-large": 48,
+             "dumps-large": 48, "stream-roundtrip": 24},
     "collections": {"deque-fifo": 32768, "deque-window": 8192, "counter-count": 64,
                     "counter-top": 1024, "defaultdict-group": 12288, "ordereddict-lru": 8192,
                     "namedtuple-record": 32768},
-    "json": {"loads-small": 4096, "dumps-small": 4096, "loads-large": 48,
-             "dumps-large": 48, "stream-roundtrip": 24},
+    "os": {"listdir": 96, "scandir-full": 64, "scandir-first": 256, "walk-tree": 32},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
-PREPARE_MODULES = {"io"}
+PREPARE_MODULES = {"io", "os"}
 TYPHON_CLOCK = """
 from System import GC
 from System.Diagnostics import Stopwatch

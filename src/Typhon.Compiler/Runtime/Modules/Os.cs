@@ -328,6 +328,7 @@ namespace Typhon.Stdlib
     using System.Collections;
     using System.Collections.Generic;
     using System.IO;
+    using System.IO.Enumeration;
     using System.Linq;
     using System.Runtime.CompilerServices;
     using System.Text;
@@ -592,10 +593,24 @@ namespace Typhon.Stdlib
             Environment.CurrentDirectory = path;
         }
 
-        public static List<string> listdir(string path = ".")
+        static readonly EnumerationOptions DirectoryListingOptions = new()
+        {
+            AttributesToSkip = 0,
+            IgnoreInaccessible = false,
+        };
+
+        static void CheckListingPath(string path)
         {
             if (!Directory.Exists(path)) throw File.Exists(path) ? OsErrors.NotADirectory(path) : OsErrors.PathNotFound(path);
-            try { return Directory.EnumerateFileSystemEntries(path).Select(System.IO.Path.GetFileName).Select(x => x!).ToList(); }
+        }
+
+        static FileSystemEnumerable<string> DirectoryNames(string path) =>
+            new(path, static (ref FileSystemEntry entry) => entry.FileName.ToString(), DirectoryListingOptions);
+
+        public static List<string> listdir(string path = ".")
+        {
+            CheckListingPath(path);
+            try { return DirectoryNames(path).ToList(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, path); }
         }
 
@@ -1298,21 +1313,25 @@ namespace Typhon.Stdlib
         /// <summary>os.DirEntry: an entry of a scandir() listing (name, path, is_dir/is_file/is_symlink, stat()).</summary>
         internal sealed class DirEntry : IPyRepr
         {
-            public readonly string name, path;
-            readonly string _path;
+            public readonly string name;
+            readonly string _directory;
+            readonly bool _relative;
+            string? _joinedPath;
+            string EntryPath => _joinedPath ??= os_.path.join(_directory, name);
+            public string path => _relative ? name : EntryPath;
             stat_result? _stat, _lstat;
             public DirEntry(string dir, string name, bool relative = false)
             {
                 this.name = name;
-                _path = os_.path.join(dir, name);
-                path = relative ? name : _path;
+                _directory = dir;
+                _relative = relative;
             }
 
-            public bool is_symlink() => IsLink(_path);
-            public bool is_dir(bool follow_symlinks = true) => Directory.Exists(_path) && (follow_symlinks || !is_symlink());
-            public bool is_file(bool follow_symlinks = true) => File.Exists(_path) && (follow_symlinks || !is_symlink());
+            public bool is_symlink() => IsLink(EntryPath);
+            public bool is_dir(bool follow_symlinks = true) => Directory.Exists(EntryPath) && (follow_symlinks || !is_symlink());
+            public bool is_file(bool follow_symlinks = true) => File.Exists(EntryPath) && (follow_symlinks || !is_symlink());
             public bool is_junction() => false;
-            public stat_result stat(bool follow_symlinks = true) => follow_symlinks ? _stat ??= StatPath(_path, true) : _lstat ??= StatPath(_path, false);
+            public stat_result stat(bool follow_symlinks = true) => follow_symlinks ? _stat ??= StatPath(EntryPath, true) : _lstat ??= StatPath(EntryPath, false);
             public long inode() => stat(false).st_ino;
             public string __fspath__() => path;
             public string __repr__() => $"<DirEntry {Builtins.repr(name)}>";
@@ -1323,23 +1342,79 @@ namespace Typhon.Stdlib
         /// <summary>The iterator scandir() returns: DirEntry objects; a context manager (close()).</summary>
         internal sealed class ScandirIterator : IEnumerable<DirEntry>, IDisposable
         {
-            readonly string _dir;
-            readonly List<string> _names;
-            readonly bool _relative;
-            public ScandirIterator(string dir, List<string> names, bool relative = false)
+            readonly DirectoryCursor _cursor;
+            readonly PyIterator<DirEntry> _iterator;
+
+            public ScandirIterator(string directory, IEnumerator<string> names, bool relative = false)
             {
-                _dir = dir;
-                _names = names;
-                _relative = relative;
+                _cursor = new DirectoryCursor(directory, names, relative);
+                // The foreach enumerator does not own the directory handle. Breaking a
+                // Python for loop can be followed by next() or another loop.
+                _iterator = new PyIterator<DirEntry>(_cursor);
             }
-            public IEnumerator<DirEntry> GetEnumerator() { foreach (var n in _names) yield return new DirEntry(_dir, n, _relative); }
-            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-            public void close() { }
-            public void Dispose() { }
+
+            public IEnumerator<DirEntry> GetEnumerator() => _iterator;
+            IEnumerator IEnumerable.GetEnumerator() => _iterator;
+            public DirEntry __next__() => _iterator.__next__();
+            public ScandirIterator __iter__() => this;
+            public void close() => _cursor.Dispose();
+            public void Dispose() => close();
+
+            sealed class DirectoryCursor(string directory, IEnumerator<string> names, bool relative) : IEnumerator<DirEntry>
+            {
+                readonly object _gate = new();
+                IEnumerator<string>? _names = names;
+                public DirEntry Current { get; private set; } = null!;
+                object IEnumerator.Current => Current;
+
+                public bool MoveNext()
+                {
+                    lock (_gate)
+                    {
+                        if (_names == null) return false;
+                        try
+                        {
+                            if (_names.MoveNext())
+                            {
+                                Current = new DirEntry(directory, _names.Current, relative);
+                                return true;
+                            }
+                        }
+                        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                        {
+                            Dispose();
+                            throw OsErrors.From(e, directory);
+                        }
+                        catch
+                        {
+                            Dispose();
+                            throw;
+                        }
+                        Dispose();
+                        return false;
+                    }
+                }
+
+                public void Reset() => throw new NotSupportedException();
+                public void Dispose()
+                {
+                    lock (_gate)
+                    {
+                        var source = _names;
+                        _names = null;
+                        source?.Dispose();
+                    }
+                }
+            }
         }
 
-        /// <summary>scandir(path='.'): the entries of a directory as DirEntry objects (in the directory's order).</summary>
-        public static ScandirIterator scandir(string path = ".") => new ScandirIterator(path, listdir(path));
+        /// <summary>scandir(path='.'): open a one-shot directory iterator.</summary>
+        public static ScandirIterator scandir(string path = ".")
+        {
+            CheckListingPath(path);
+            try { return new ScandirIterator(path, DirectoryNames(path).GetEnumerator()); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, path); }
+        }
 
         internal static object ScandirPath(object? path) => path switch
         {
@@ -1348,14 +1423,18 @@ namespace Typhon.Stdlib
             long fd => scandir(fd),
             _ => scandir(__path(path)),
         };
-        public static BytesScandirIterator scandir(PyBytes path) => new BytesScandirIterator(path, scandir(fsdecode(path)));
+        public static BytesScandirIterator scandir(PyBytes path)
+        {
+            string directory = fsdecode(path);
+            return new BytesScandirIterator(path, new ScandirIterator(directory, listdir(directory).GetEnumerator()));
+        }
         public static ScandirIterator scandir(long fd)
         {
             if (!OperatingSystem.IsLinux()) throw new InvalidCastException("scandir: path should be string, bytes, os.PathLike or None");
             return WithUnixDescriptor(fd, descriptor =>
             {
                 string dir = "/proc/self/fd/" + descriptor.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                return new ScandirIterator(dir, listdir(dir), relative: true);
+                return new ScandirIterator(dir, listdir(dir).GetEnumerator(), relative: true);
             }, OsErrors.BadFd);
         }
 
@@ -1407,7 +1486,7 @@ namespace Typhon.Stdlib
         public static IEnumerable<(PyBytes, List<PyBytes>, List<PyBytes>)> walk(PyBytes top, bool topdown = true,
             object? onerror = null, object? followlinks = null)
         {
-            foreach (var (root, dirs, files) in Walk(fsdecode(top), topdown, onerror, followlinks))
+            foreach (var (root, dirs, files) in Walk(fsdecode(top), topdown, onerror, followlinks, projectedTypes: false))
             {
                 var names = dirs.Select(fsencode).ToList();
                 yield return (fsencode(root), names, files.Select(fsencode).ToList());
@@ -1419,7 +1498,22 @@ namespace Typhon.Stdlib
             }
         }
 
-        static IEnumerable<(string, List<string>, List<string>)> Walk(string top, bool topdown, object? onerror, object? followlinks)
+        static IEnumerable<(string Name, bool? IsDirectory)> WalkEntries(string directory, bool projectedTypes)
+        {
+            if (!projectedTypes) return listdir(directory).Select(name => (name, (bool?)null));
+            CheckListingPath(directory);
+            return new FileSystemEnumerable<(string, bool?)>(directory, static (ref FileSystemEntry entry) =>
+            {
+                // Windows reparse records can describe a link even if its target no
+                // longer exists. Let Directory.Exists resolve those at the call site.
+                bool? isDirectory = OperatingSystem.IsWindows() && (entry.Attributes & FileAttributes.ReparsePoint) != 0
+                    ? null : entry.IsDirectory;
+                return (entry.FileName.ToString(), isDirectory);
+            }, DirectoryListingOptions);
+        }
+
+        static IEnumerable<(string, List<string>, List<string>)> Walk(string top, bool topdown, object? onerror, object? followlinks,
+            bool projectedTypes = true)
         {
             bool linkAsFile = ReferenceEquals(followlinks, _walk_symlinks_as_files);
             bool visitLinks = !linkAsFile && Builtins.truthy(followlinks);
@@ -1430,22 +1524,28 @@ namespace Typhon.Stdlib
                 var item = stack.Pop();
                 if (item is ValueTuple<string, List<string>, List<string>> done) { yield return done; continue; }
                 string dir = (string)item;
-                List<string> names;
-                try { names = listdir(dir); }
-                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-                {
-                    if (onerror != null) Builtins.__invoke(onerror, [e]);
-                    continue;
-                }
                 var dirs = new List<string>();
                 var files = new List<string>();
                 var walkInto = new List<string>();
-                foreach (var n in names)
+                try
                 {
-                    string full = path.join(dir, n);
-                    bool isDir = Directory.Exists(full) && (!linkAsFile || !IsLink(full));
-                    (isDir ? dirs : files).Add(n);
-                    if (isDir && !topdown && (visitLinks || !IsLink(full))) walkInto.Add(full);
+                    foreach (var entry in WalkEntries(dir, projectedTypes))
+                    {
+                        string? full = null;
+                        bool isDir = entry.IsDirectory ?? Directory.Exists(full = path.join(dir, entry.Name));
+                        if (isDir && linkAsFile) isDir = !IsLink(full ??= path.join(dir, entry.Name));
+                        (isDir ? dirs : files).Add(entry.Name);
+                        if (isDir && !topdown)
+                        {
+                            full ??= path.join(dir, entry.Name);
+                            if (visitLinks || !IsLink(full)) walkInto.Add(full);
+                        }
+                    }
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    if (onerror != null) Builtins.__invoke(onerror, [e.Data.Contains("errno") ? e : OsErrors.From(e, dir)]);
+                    continue;
                 }
                 if (topdown)
                 {

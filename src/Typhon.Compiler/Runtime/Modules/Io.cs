@@ -752,6 +752,10 @@ namespace Typhon.Runtime
             {
                 var ms = new System.IO.MemoryStream();
                 s.CopyTo(ms);
+                // These framework methods cannot expose the owned destination to a user stream callback.
+                var streamType = s.GetType();
+                if (ms.Length == ms.Capacity && (streamType == typeof(System.IO.FileStream) || streamType == typeof(System.IO.MemoryStream)))
+                    return new PyBytes(ms.GetBuffer());
                 return new PyBytes(ms.ToArray());
             }
             var buf = new byte[size];

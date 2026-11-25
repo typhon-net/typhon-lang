@@ -425,6 +425,11 @@ namespace Typhon.Runtime
                 return 1;
             }
             var u = Nullable.GetUnderlyingType(t) ?? t;
+            if (v is int narrow && u == typeof(long))
+            {
+                converted = (long)narrow;
+                return 1;
+            }
             // an int where a float is expected, as Python allows
             if (u == typeof(double) && (v is long || v is int || v is bool))
             {

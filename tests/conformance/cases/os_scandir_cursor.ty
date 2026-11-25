@@ -1,0 +1,65 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+import tempfile
+
+
+with tempfile.TemporaryDirectory() as root:
+    os.mkdir(os.path.join(root, "folder"))
+    os.mkdir(os.path.join(root, "skip"))
+    for name in (".hidden", "café", "regular"):
+        with open(os.path.join(root, name), "wb") as stream:
+            stream.write(b"data")
+
+    spelling = os.path.join(root, ".")
+    scan = os.scandir(spelling)
+    first = next(scan)
+    remaining: list[str] = []
+    correct_paths = first.path == os.path.join(spelling, first.name)
+    for entry in scan:
+        remaining.append(entry.name)
+        correct_paths = correct_paths and entry.path == os.path.join(spelling, entry.name)
+    print("resume", len(remaining), first.name in remaining, correct_paths)
+    print("exhausted", len(list(scan)))
+
+    scan = os.scandir(root)
+    for entry in scan:
+        first_name = entry.name
+        break
+    print("break", len(list(scan)))
+
+    scan = os.scandir(root)
+    scan.close()
+    scan.close()
+    print("closed", len(list(scan)))
+
+    with os.scandir(root) as inside:
+        for entry in inside:
+            break
+    print("context closed", len(list(inside)))
+
+    encoded = os.fsencode(root)
+    bytes_names: list[bytes] = []
+    bytes_paths = True
+    with os.scandir(encoded) as byte_scan:
+        for byte_entry in byte_scan:
+            bytes_names.append(byte_entry.name)
+            bytes_paths = bytes_paths and byte_entry.path == os.path.join(encoded, byte_entry.name)
+    print("bytes", sorted(bytes_names), bytes_paths)
+
+    print("listdir", sorted(os.listdir(root)))
+    walked: list[str] = []
+    for directory, children, files in os.walk(root):
+        if directory == root:
+            children.remove("skip")
+        else:
+            walked.append(os.path.basename(directory))
+    print("pruned", sorted(walked))
+    print("bottom-up", sorted(os.path.relpath(directory, root) for directory, _, _ in os.walk(root, topdown=False)))
+
+    for name in ("regular", "missing"):
+        try:
+            os.scandir(os.path.join(root, name))
+        except OSError as error:
+            print("open error", os.path.basename(error.filename))

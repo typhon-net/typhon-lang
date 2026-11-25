@@ -1,0 +1,46 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from collections import deque
+
+empty = deque([1], maxlen=0)
+empty.rotate(300)
+empty.append(2)
+print(list(empty), empty.maxlen)
+
+single = deque([7])
+single.rotate(-100)
+single.rotate()
+print(list(single))
+
+items = deque([0, 1, 2, 3, 4, 5, 6, 7])
+print(items.popleft())
+items.append(8)
+items.rotate(3)
+print(list(items))
+items.rotate(-101)
+print(list(items))
+items.appendleft(-1)
+print(list(items))
+items.rotate(-2)
+print(list(items), items[0], items[-1])
+items.rotate(8)
+print(list(items))
+items.rotate(2147483647)
+print(list(items))
+items.rotate(-2147483647)
+print(list(items))
+
+window = deque([0, 1, 2, 3, 4], maxlen=5)
+window.rotate(-2)
+window.append(5)
+window.rotate()
+window.appendleft(-1)
+window.rotate(10)
+print(list(window), window.maxlen)
+print(window.pop(), window.popleft(), list(window))
+
+wrapped = deque(["a", "b", "c", "d", "e", "f", "g", "h"])
+wrapped.rotate(-2)
+wrapped.append("i")
+print(list(wrapped))
