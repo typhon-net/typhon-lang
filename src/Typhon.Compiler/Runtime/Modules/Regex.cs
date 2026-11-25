@@ -160,8 +160,9 @@ namespace Typhon.Stdlib
             NetRegex Anchored => _anchored ??= new NetRegex(@"\G(?:" + _translated + ")", _options);
             NetRegex Full => _full ??= new NetRegex(@"\G(?:" + _translated + @")\z", _options);
 
-            static string Window(string s, StringOffsets offsets, long? endpos) =>
-                endpos is long end && end < offsets.Length ? s[..offsets.ToCodeUnit((int)Math.Max(0, end))] : s;
+            static int WindowLength(string s, StringOffsets offsets, long? endpos) =>
+                endpos is long end && end < offsets.Length ? offsets.ToCodeUnit((int)Math.Max(0, end)) : s.Length;
+            static string Window(string s, StringOffsets offsets, long? endpos) => s[..WindowLength(s, offsets, endpos)];
             static int Start(StringOffsets offsets, long pos) => offsets.ToCodeUnit((int)Math.Clamp(pos, 0, offsets.Length));
 
             Match? Find(NetRegex regex, string s, long pos, long? endpos)
@@ -196,20 +197,43 @@ namespace Typhon.Stdlib
                 foreach (var m in All(@string, pos, endpos, offsets)) yield return new Match(m, this, @string, pos, endpos, offsets);
             }
 
+            List<T> FindAllWithoutCaptures<T>(string s, long pos, long? endpos, Func<string, T> convert)
+            {
+                var result = new List<T>();
+                int start = 0, end = s.Length;
+                if (pos > 0 || endpos.HasValue)
+                {
+                    var offsets = new StringOffsets(s);
+                    start = Start(offsets, pos);
+                    end = WindowLength(s, offsets, endpos);
+                    if (start > end) return result;
+                }
+
+                // Keep the prefix visible to lookbehind and anchors. Enumerate just the match offsets.
+                foreach (var match in _search.EnumerateMatches(s.AsSpan(0, end), start))
+                {
+                    // After an empty match .NET advances one code unit, which can be inside a surrogate pair.
+                    if (match.Length == 0 && match.Index > 0 && char.IsSurrogatePair(s, match.Index - 1)) continue;
+                    result.Add(convert(s.Substring(match.Index, match.Length)));
+                }
+                return result;
+            }
+
             /// <summary>findall: the matches (no group), group 1 (one group), or tuples of all groups ('' for one that did not take part).</summary>
             public List<dynamic> findall(string @string, long pos = 0, long? endpos = null)
             {
+                if (groups == 0) return FindAllWithoutCaptures<object>(@string, pos, endpos, static value => value);
                 var result = new List<dynamic>();
                 foreach (var m in All(@string, pos, endpos))
                 {
-                    if (groups == 0) result.Add(m.Value);
-                    else if (groups == 1) result.Add(m.Groups[1].Value);
+                    if (groups == 1) result.Add(m.Groups[1].Value);
                     else result.Add(new PyTuple<string>(Enumerable.Range(1, (int)groups).Select(g => m.Groups[g].Value).ToArray()));
                 }
                 return result;
             }
             public List<string> __findall_s(string @string, long pos = 0, long? endpos = null) =>
-                All(@string, pos, endpos).Select(m => groups == 0 ? m.Value : m.Groups[1].Value).ToList();
+                groups == 0 ? FindAllWithoutCaptures(@string, pos, endpos, static value => value) :
+                All(@string, pos, endpos).Select(m => m.Groups[1].Value).ToList();
             public List<PyTuple<string>> __findall_t(string @string, long pos = 0, long? endpos = null) =>
                 All(@string, pos, endpos).Select(m => new PyTuple<string>(Enumerable.Range(1, (int)groups).Select(g => m.Groups[g].Value).ToArray())).ToList();
 

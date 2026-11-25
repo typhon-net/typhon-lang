@@ -12,6 +12,7 @@
 namespace Typhon.Stdlib
 {
     using System;
+    using System.Buffers;
     using System.Collections;
     using System.Collections.Generic;
     using System.Globalization;
@@ -23,6 +24,10 @@ namespace Typhon.Stdlib
 
     internal static class json
     {
+        static readonly SearchValues<char> StringStops = SearchValues.Create(
+            "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f" +
+            "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f\"\\");
+
         /// <summary>json.JSONDecodeError (a ValueError).</summary>
         internal sealed class JSONDecodeError : ArgumentException
         {
@@ -98,6 +103,10 @@ namespace Typhon.Stdlib
 
         sealed class Writer
         {
+            // The printable ASCII range with the two JSON escape characters omitted.
+            static readonly SearchValues<char> PlainAscii = SearchValues.Create(
+                " !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+
             readonly StringBuilder _sb; readonly string? _indent; readonly string _item, _key;
             readonly bool _skipkeys, _ascii, _allowNan, _sort; readonly object? _default;
             public Writer(StringBuilder sb, string? indent, string item, string key, bool skipkeys, bool ascii, bool allowNan, bool sort, object? @default)
@@ -122,10 +131,19 @@ namespace Typhon.Stdlib
                     case char ch: Quote(ch.ToString()); return;
                     case double d: Float(d); return;
                     case float f: Float(f); return;
-                    case long or int or short or byte or sbyte or ushort or uint or ulong or BigInteger:
+                    case long n:
+                        Span<char> digits = stackalloc char[20];
+                        n.TryFormat(digits, out int count, provider: CultureInfo.InvariantCulture);
+                        _sb.Append(digits[..count]);
+                        return;
+                    case int or short or byte or sbyte or ushort or uint or ulong or BigInteger:
                         _sb.Append(Convert.ToString(o, CultureInfo.InvariantCulture)); return;
                     case decimal m: _sb.Append(m.ToString(CultureInfo.InvariantCulture)); return;
                     case Enum e: _sb.Append(Convert.ToInt64(e, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)); return;
+                    case OrderedDictionary<string, object?> dict when !_sort && _default == null &&
+                        dict.GetType() == typeof(OrderedDictionary<string, object?>):
+                        WriteStringDict(dict, level);
+                        return;
                     case IDictionary dict:
                     {
                         var pairs = new List<(object, object?)>();
@@ -134,6 +152,9 @@ namespace Typhon.Stdlib
                         WriteDict(pairs, level);
                         return;
                     }
+                    case IReadOnlyList<object?> items when _default == null && IsList(o.GetType()):
+                        WriteList(items, level);
+                        return;
                 }
                 if (o is ITuple t && o.GetType().IsValueType)
                 {
@@ -157,6 +178,8 @@ namespace Typhon.Stdlib
                 throw NotSerializable(o);
             }
 
+            static bool IsList(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
+
             static Exception NotSerializable(object o)
             {
                 string name = o is ISet<object> || o.GetType().Name.StartsWith("HashSet") ? "set" : o.GetType().Name.StartsWith("frozenset") ? "frozenset" : o.GetType().Name;
@@ -172,14 +195,15 @@ namespace Typhon.Stdlib
                     _sb.Append(double.IsNaN(d) ? "NaN" : d > 0 ? "Infinity" : "-Infinity");
                     return;
                 }
-                _sb.Append(Builtins.repr(d));
+                _sb.Append(Builtins.str(d));
             }
 
-            void WriteList(List<object?> items, int level)
+            void WriteList(IReadOnlyList<object?> items, int level)
             {
-                if (items.Count == 0) { _sb.Append("[]"); return; }
+                int count = items.Count;
+                if (count == 0) { _sb.Append("[]"); return; }
                 _sb.Append('[');
-                for (int i = 0; i < items.Count; i++)
+                for (int i = 0; i < count; i++)
                 {
                     if (i > 0) _sb.Append(_item);
                     NewLine(level + 1);
@@ -187,6 +211,27 @@ namespace Typhon.Stdlib
                 }
                 NewLine(level);
                 _sb.Append(']');
+            }
+
+            void WriteStringDict(OrderedDictionary<string, object?> dict, int level)
+            {
+                if (dict.Count == 0) { _sb.Append("{}"); return; }
+                _sb.Append('{');
+                bool first = true;
+                foreach (var (key, value) in dict)
+                    WriteDictionaryItem(key, value, level + 1, ref first);
+                NewLine(level);
+                _sb.Append('}');
+            }
+
+            void WriteDictionaryItem(string key, object? value, int level, ref bool first)
+            {
+                if (!first) _sb.Append(_item);
+                first = false;
+                NewLine(level);
+                Quote(key);
+                _sb.Append(_key);
+                Write(value, level);
             }
 
             void WriteDict(List<(object Key, object? Value)> pairs, int level)
@@ -212,12 +257,7 @@ namespace Typhon.Stdlib
                         if (_skipkeys) continue;
                         throw new InvalidCastException($"keys must be str, int, float, bool or None, not {k.GetType().Name}");
                     }
-                    if (!first) _sb.Append(_item);
-                    first = false;
-                    NewLine(level + 1);
-                    Quote(key);
-                    _sb.Append(_key);
-                    Write(v, level + 1);
+                    WriteDictionaryItem(key, v, level + 1, ref first);
                 }
                 NewLine(level);
                 _sb.Append('}');
@@ -226,8 +266,17 @@ namespace Typhon.Stdlib
             void Quote(string s)
             {
                 _sb.Append('"');
-                foreach (char c in s)
+                ReadOnlySpan<char> remaining = s;
+                while (!remaining.IsEmpty)
                 {
+                    int stop = _ascii ? remaining.IndexOfAnyExcept(PlainAscii) : remaining.IndexOfAny(StringStops);
+                    if (stop < 0)
+                    {
+                        _sb.Append(remaining);
+                        break;
+                    }
+                    _sb.Append(remaining[..stop]);
+                    char c = remaining[stop];
                     switch (c)
                     {
                         case '"': _sb.Append("\\\""); break;
@@ -237,13 +286,24 @@ namespace Typhon.Stdlib
                         case '\t': _sb.Append("\\t"); break;
                         case '\b': _sb.Append("\\b"); break;
                         case '\f': _sb.Append("\\f"); break;
-                        default:
-                            if (c < 0x20 || _ascii && c > 0x7f) _sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
-                            else _sb.Append(c);
-                            break;
+                        default: AppendUnicodeEscape(c); break;
                     }
+                    remaining = remaining[(stop + 1)..];
                 }
                 _sb.Append('"');
+            }
+
+            void AppendUnicodeEscape(char c)
+            {
+                const string hex = "0123456789abcdef";
+                Span<char> escape = stackalloc char[6];
+                escape[0] = '\\';
+                escape[1] = 'u';
+                escape[2] = hex[c >> 12];
+                escape[3] = hex[(c >> 8) & 15];
+                escape[4] = hex[(c >> 4) & 15];
+                escape[5] = hex[c & 15];
+                _sb.Append(escape);
             }
         }
 
@@ -274,15 +334,16 @@ namespace Typhon.Stdlib
                     case '{': return Object();
                     case '[': return Array();
                     case '"': _i++; return Str(_i - 1);
+                    case 'n' when Lit("null"): return null;
+                    case 't' when Lit("true"): return true;
+                    case 'f' when Lit("false"): return false;
+                    case 'N' when Lit("NaN"): return double.NaN;
+                    case 'I' when Lit("Infinity"): return double.PositiveInfinity;
+                    case '-' when Lit("-Infinity"): return double.NegativeInfinity;
+                    case '-':
+                    case >= '0' and <= '9': return Number();
+                    default: throw Error("Expecting value", _i);
                 }
-                if (Lit("null")) return null;
-                if (Lit("true")) return true;
-                if (Lit("false")) return false;
-                if (Lit("NaN")) return double.NaN;
-                if (Lit("Infinity")) return double.PositiveInfinity;
-                if (Lit("-Infinity")) return double.NegativeInfinity;
-                if (c == '-' || char.IsAsciiDigit(c)) return Number();
-                throw Error("Expecting value", _i);
             }
 
             bool Lit(string word)
@@ -307,7 +368,7 @@ namespace Typhon.Stdlib
                     if (_i < _s.Length && char.IsAsciiDigit(_s[_i])) { isFloat = true; while (_i < _s.Length && char.IsAsciiDigit(_s[_i])) _i++; }
                     else _i = save;
                 }
-                string text = _s.Substring(start, _i - start);
+                ReadOnlySpan<char> text = _s.AsSpan(start, _i - start);
                 if (isFloat) return double.Parse(text, CultureInfo.InvariantCulture);
                 if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l)) return l;
                 return BigInteger.Parse(text, CultureInfo.InvariantCulture);
@@ -315,14 +376,19 @@ namespace Typhon.Stdlib
 
             string Str(int quote)
             {
-                var sb = new StringBuilder();
+                StringBuilder? sb = null;
                 while (true)
                 {
-                    if (_i >= _s.Length) throw Error("Unterminated string starting at", quote);
-                    char c = _s[_i++];
-                    if (c == '"') return sb.ToString();
+                    ReadOnlySpan<char> remaining = _s.AsSpan(_i);
+                    int stop = remaining.IndexOfAny(StringStops);
+                    if (stop < 0) throw Error("Unterminated string starting at", quote);
+                    var text = remaining[..stop];
+                    char c = remaining[stop];
+                    _i += stop + 1;
+                    if (c == '"') return sb == null ? text.ToString() : sb.Append(text).ToString();
                     if (c < 0x20) throw Error("Invalid control character at", _i - 1);
-                    if (c != '\\') { sb.Append(c); continue; }
+                    sb ??= new StringBuilder();
+                    sb.Append(text);
                     if (_i >= _s.Length) throw Error("Unterminated string starting at", quote);
                     char e = _s[_i++];
                     switch (e)

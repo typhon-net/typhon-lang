@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import re
+
+text = "A😀B𝄞C"
+print(re.findall(r".", text))
+dots = re.compile(r".")
+print(dots.findall(text, 1, 4))
+print(re.findall(r".", ""))
+print(re.findall(r"", ""))
+
+empty = re.compile(r"")
+print(empty.findall(text))
+print(empty.findall(text, 1, 3))
+print(empty.findall(text, 4, 3))
+print(empty.findall(text, -4, 0))
+print(empty.findall(text, -4, -1))
+print(empty.findall(text, 100))
+
+lookbehind = re.compile(r"(?<=A)😀")
+print(lookbehind.findall(text, 1, 2))
+anchor = re.compile(r".\Z")
+print(anchor.findall(text, 1, 2))
+print(anchor.findall(text, 0, 0))
+
+def find_with_pattern(pattern: str, text: str) -> None:
+    print(re.findall(pattern, text))
+    print(re.compile(pattern).findall(text, 1, 4))
+
+find_with_pattern(r".", text)
+find_with_pattern(r"(😀)|(B)", text)
+print(re.compile(r"(😀)?B").findall("AB😀B"))

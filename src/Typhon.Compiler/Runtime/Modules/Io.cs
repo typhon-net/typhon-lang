@@ -155,7 +155,7 @@ namespace Typhon.Stdlib
             public virtual long readinto(PyByteArray b)
             {
                 var data = read(b.Count);
-                for (int i = 0; i < data.Count; i++) b[i] = data.Data[i];
+                StreamOps.CopyInto(data.Data, b);
                 return data.Count;
             }
             public virtual long readinto1(PyByteArray b) => readinto(b);
@@ -200,16 +200,35 @@ namespace Typhon.Stdlib
         /// <summary>io.BytesIO: an in-memory binary stream (getvalue, getbuffer, read/write/seek/truncate anywhere).</summary>
         internal class BytesIO : BufferedIOBase
         {
-            readonly System.IO.MemoryStream _ms;
+            System.IO.MemoryStream _ms;
+            byte[]? _sharedInput;
             public BytesIO() { _ms = new System.IO.MemoryStream(); }
-            public BytesIO(object? initial_bytes) : this()
+            public BytesIO(object? initial_bytes)
             {
+                if (initial_bytes is PyBytes bytes && bytes.GetType() == typeof(PyBytes))
+                {
+                    _ms = new System.IO.MemoryStream(bytes.Data, writable: false);
+                    _sharedInput = bytes.Data;
+                    return;
+                }
+                _ms = new System.IO.MemoryStream();
                 if (initial_bytes == null) return;
                 _ms.Write(ByteOps.Buffer(initial_bytes));
                 _ms.Position = 0;
             }
-            internal override System.IO.Stream? __stream => _ms;
+            // A wrapper can hold and write through this stream, so detach before exposing it.
+            internal override System.IO.Stream? __stream => WritableStream();
             System.IO.MemoryStream S { get { _checkClosed(); return _ms; } }
+            System.IO.MemoryStream WritableStream()
+            {
+                if (_sharedInput is not byte[] input) return _ms;
+                var copy = new System.IO.MemoryStream(input.Length);
+                copy.Write(input);
+                copy.Position = _ms.Position;
+                _ms = copy;
+                _sharedInput = null;
+                return copy;
+            }
             public PyBytes getvalue() => new PyBytes(S.ToArray());
             /// <summary>A copy of the contents as a bytearray (CPython's memoryview aliases the buffer; writes to the copy do not reach it).</summary>
             public PyByteArray getbuffer() => new PyByteArray(S.ToArray());
@@ -218,7 +237,7 @@ namespace Typhon.Stdlib
             public override long readinto(PyByteArray b) => S.Read(CollectionsMarshal.AsSpan(b.Buffer));
             public override PyBytes readline(long size = -1) => StreamOps.ReadLine(S, size);
             public PyBytes peek(long size = 0) { long pos = S.Position; var r = StreamOps.Read(S, size <= 0 ? 1 : size); _ms.Position = pos; return r; }
-            public override long write(PyBytes b) => StreamOps.Write(S, b.Data);
+            public override long write(PyBytes b) { _checkClosed(); return StreamOps.Write(WritableStream(), b.Data); }
             public override long seek(long offset, long whence = 0)
             {
                 if (whence == 0 && offset < 0) throw new ArgumentException($"negative seek value {offset}");
@@ -227,9 +246,10 @@ namespace Typhon.Stdlib
             public override long tell() => S.Position;
             public override dynamic? truncate(long? size = null)
             {
-                long n = size ?? S.Position;
+                var stream = S;
+                long n = size ?? stream.Position;
                 if (n < 0) throw new ArgumentException($"negative size value {n}");
-                if (n < _ms.Length) _ms.SetLength(n);
+                if (n < stream.Length) WritableStream().SetLength(n);
                 return n;
             }
             public override bool readable() { _checkClosed(); return true; }
@@ -705,9 +725,11 @@ namespace Typhon.Stdlib
 namespace Typhon.Runtime
 {
     using System;
+    using System.Buffers;
     using System.Collections;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Runtime.InteropServices;
     using System.Text;
     using Typhon.Stdlib;
 
@@ -740,9 +762,37 @@ namespace Typhon.Runtime
 
         public static long ReadInto(System.IO.Stream s, PyByteArray b)
         {
-            var data = Read(s, b.Count);
-            for (int i = 0; i < data.Count; i++) b[i] = data.Data[i];
-            return data.Count;
+            // A custom stream can call user code or retain the array it receives.
+            var streamType = s.GetType();
+            if (streamType != typeof(System.IO.FileStream) && streamType != typeof(System.IO.MemoryStream))
+            {
+                var data = Read(s, b.Count);
+                CopyInto(data.Data, b);
+                return data.Count;
+            }
+            if (!s.CanRead) throw io.Unsupported("read");
+            int size = b.Count;
+            if (size == 0) return 0;
+            var buffer = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                int got = 0, n;
+                while (got < size && (n = s.Read(buffer, got, size - got)) > 0) got += n;
+                CopyInto(buffer.AsSpan(0, got), b);
+                return got;
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
+        }
+
+        internal static void CopyInto(ReadOnlySpan<byte> data, PyByteArray destination)
+        {
+            var buffer = CollectionsMarshal.AsSpan(destination.Buffer);
+            if (data.Length <= buffer.Length) data.CopyTo(buffer);
+            else
+            {
+                // A Python read callback can shrink the destination. Keep the indexed write error in that case.
+                for (int i = 0; i < data.Length; i++) destination[i] = data[i];
+            }
         }
 
         public static PyBytes ReadLine(System.IO.Stream s, long size)

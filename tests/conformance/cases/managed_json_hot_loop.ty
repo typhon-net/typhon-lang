@@ -1,0 +1,32 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import json
+
+values: list[str] = ["", 'plain café 😀', '"\\\b\f\n\r\t\x00\x1f\x7f', chr(0xd800), chr(0xdc00)]
+for value in values:
+    encoded = json.dumps(value)
+    raw = json.dumps(value, ensure_ascii=False)
+    print(ascii(encoded), ascii(raw))
+    print(ascii(json.loads(encoded)), ascii(json.loads(raw)))
+
+long_value = "plain café 😀" * 16 + "\x00" + "more text" * 16
+print(json.loads(json.dumps(long_value)) == long_value)
+print(json.loads(json.dumps(long_value, ensure_ascii=False)) == long_value)
+
+document = '[{"name": 1, "a": "raw", "\\u006eame": 2}, {"name": 3, "escaped": "\\uD83D\\uDE00", "solo": "\\uD800"}]'
+print(ascii(json.loads(document)))
+print(json.dumps(json.loads(document), separators=(",", ":")))
+
+numbers: list[object] = [True, False, None, -0.0, 1.0, 1.0e-4, 1.0e-5, 1.0e15, 1.0e16, 9223372036854775807, -9223372036854775807 - 1]
+print(json.dumps(numbers))
+print(json.loads('[ 9223372036854775808,-9223372036854775809,-0, -0e0,1e400,NaN,-Infinity, Infinity ]'))
+items: list[int] = [1, 2]
+sorted_dict: dict[str, object] = {"b": items, "a": "\n"}
+print(json.dumps(sorted_dict, indent=".", sort_keys=True, separators=(";", "=")))
+
+for invalid in ('"not closed', '"abc\\y"', '"a\x01"', '"\\u0X00"', '[1e]', '\ufeff[]'):
+    try:
+        json.loads(invalid)
+    except json.JSONDecodeError as error:
+        print(error.msg, error.pos, error.lineno, error.colno)

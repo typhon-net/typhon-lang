@@ -847,6 +847,22 @@ namespace Typhon.Compiler.Emit
             return DotNetMeta(t) is string meta && _r.GetMembers(meta, enter).Count > 0;
         }
 
+        // The managed I/O implementations return themselves from __enter__. Only use that
+        // result type when constructing a built-in manager, since a subclass may return any value.
+        string NativeIoWithType(Expr context, string inferred)
+        {
+            if (context is not CallExpr call || call.Args.Any(arg => arg.Star || arg.DoubleStar) ||
+                DottedName(call.Func) is not string name || IsLocal(name.Split('.')[0])) return null;
+            if (call.Func is NameExpr { Id: "open" } && !IsShadowed("open") &&
+                inferred is "global::Typhon.Runtime.PyFile" or "global::Typhon.Runtime.PyBinaryFile") return inferred;
+            if (IsConditionalModuleBinding(call.Func) || !TryTypeExpr(call.Func, out var type)) return null;
+            // Raw FileIO exposes nullable read counts, which need Python's operators at the call site.
+            return type is "global::Typhon.Stdlib.io.BytesIO" or "global::Typhon.Stdlib.io.StringIO" or
+                "global::Typhon.Stdlib.io.TextIOWrapper" or
+                "global::Typhon.Stdlib.io.BufferedReader" or "global::Typhon.Stdlib.io.BufferedWriter" or
+                "global::Typhon.Stdlib.io.BufferedRandom" or "global::Typhon.Stdlib.io.BufferedRWPair" ? type : null;
+        }
+
         /// <summary>
         /// with cm as x: body — x = cm.__enter__(); the body runs; an exception calls cm.__exit__(type, exc, None) and is
         /// raised again unless that returns a true value; otherwise cm.__exit__(None, None, None) runs (also after return,
@@ -858,8 +874,10 @@ namespace Typhon.Compiler.Emit
             var item = w.Items[index];
             string t = InferType(item.Context);
             bool isAsync = w.IsAsync;
-            bool typed = UsesEnterProtocol(item.Context, isAsync, declared: true);
-            bool protocol = UsesEnterProtocol(item.Context, isAsync);
+            string ioType = !isAsync && item.Var != null ? NativeIoWithType(item.Context, t) : null;
+            if (ioType != null) t = ioType;
+            bool typed = ioType != null || UsesEnterProtocol(item.Context, isAsync, declared: true);
+            bool protocol = typed || UsesEnterProtocol(item.Context, isAsync);
             string cm = NewTmp("cm"), raised = NewTmp("raised"), e = NewTmp("e");
             _w.Open();
             if (!protocol)
@@ -875,10 +893,10 @@ namespace Typhon.Compiler.Emit
                 _w.Close();
                 return;
             }
-            _w.Line($"var {cm} = {EmitExpr(item.Context)};");
+            _w.Line($"{ioType ?? "var"} {cm} = {EmitExpr(item.Context)};");
             string enterName = isAsync ? "__aenter__" : "__enter__";
             string dotnetEnter = typed && DotNetMeta(t) is string em ? _r.GetMembers(em, enterName).FirstOrDefault(x => x.IsMethod && x.Parameters.Count == 0)?.Type : null;
-            string resultType = typed ? MemberType(t, enterName, method: true) ?? dotnetEnter : null;
+            string resultType = ioType ?? (typed ? MemberType(t, enterName, method: true) ?? dotnetEnter : null);
             string enterType = "dynamic";
             if (resultType != null)
             {
@@ -887,6 +905,7 @@ namespace Typhon.Compiler.Emit
                     enterType = GenericArg(resultType);
             }
             string enter = isAsync ? $"(await {Rt("__aenter")}((object?){cm}))" :
+                           ioType != null ? $"({ioType})(object){cm}.__enter__()" :
                            typed && resultType is not (null or "void") ? $"{cm}.__enter__()" : $"{Rt("__enter")}((object?){cm})";
             if (item.Var is NameExpr vn)
             {

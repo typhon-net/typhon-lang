@@ -1,0 +1,74 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from os.path import join
+from tempfile import TemporaryDirectory
+
+
+def show_reads(stream) -> None:
+    buffer = bytearray(b"????")
+    print(stream.readinto(bytearray()), stream.tell())
+    print(stream.readinto(buffer), buffer.hex())
+    print(stream.readinto(buffer), buffer.hex())
+    print(stream.readinto(buffer), buffer.hex())
+
+
+def read_raw_sum(path: str) -> int:
+    total = 0
+    buffer = bytearray(2)
+    with io.FileIO(path) as stream:
+        count = stream.readinto(buffer)
+        while count > 0:
+            total += count + buffer[0]
+            count = stream.readinto(buffer)
+    return total
+
+
+data = b"abcdef"
+with io.BytesIO(data) as stream:
+    show_reads(stream)
+    stream.seek(2)
+    stream.write(b" XY")
+    print(data, stream.getvalue())
+    stream.seek(1)
+    print(stream.truncate(3), stream.tell(), stream.read())
+
+with io.BytesIO(data) as stream:
+    stream.seek(8)
+    stream.write(b"!")
+    print(data, stream.getvalue())
+
+with io.BytesIO(data) as stream:
+    stream.seek(1)
+    writer = io.BufferedWriter(stream)
+    writer.write(b"Q")
+    writer.flush()
+    print(data, stream.tell(), stream.getvalue())
+    writer.detach()
+
+mutable = bytearray(data)
+with io.BytesIO(mutable) as stream:
+    mutable[0] = 33
+    print(mutable.hex(), stream.read())
+
+with TemporaryDirectory() as directory:
+    path = join(directory, "payload.bin")
+    with open(path, "wb") as output:
+        output.write(data)
+    with io.FileIO(path) as stream:
+        show_reads(stream)
+    with io.BufferedReader(io.FileIO(path)) as stream:
+        show_reads(stream)
+    with open(path, "rb") as stream:
+        show_reads(stream)
+    print(read_raw_sum(path))
+
+
+class CustomStream(io.BytesIO):
+    def __enter__(self):
+        return "custom value"
+
+
+with CustomStream(data) as value:
+    print(value)
