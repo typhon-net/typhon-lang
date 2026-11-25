@@ -133,6 +133,32 @@ files when a matching CPython interpreter is available. Set
 `TYPHON_CPYTHON` to that executable, or let Typhon find it on `PATH`.
 Ordinary Typhon compilation still emits .NET assemblies.
 
+### Choosing regex behavior
+
+The import selects the API for each file. `import re` selects Typhon's
+Python-facing regex module. Import `System.Text.RegularExpressions.Regex`
+to use the .NET API, pattern syntax, and replacement syntax directly.
+Both APIs can be used in the same program.
+
+```python
+import re
+import System.Text.RegularExpressions.Regex as DotNetRegex
+
+match = re.search(r"(?P<letter>a)(b)", "ab")
+print(match.group(1))                    # a
+
+stock = DotNetRegex(r"(?<letter>a)(b)")
+print(stock.Match("ab").Groups[1].Value) # b
+print(stock.Replace("ab", "${letter}"))  # a
+```
+
+The .NET constructor uses the interpreter by default. Pass
+`RegexOptions.Compiled` as the second argument to trade more setup work
+for faster matching when reusing a pattern.
+
+The original CPython `re` package depends on the `_sre` accelerator,
+which is still missing from Typhon's source mode.
+
 ## Frameworks the typhon command can use
 
 `typhon run`, `typhon check` and `typhon build` compile against the .NET runtime the CLI runs on
