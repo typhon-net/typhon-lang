@@ -1,0 +1,104 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import collections
+from collections import namedtuple
+
+history = [index for index in range(384)]
+tokens = ["pair-" + str((index * 37) % 257) for index in range(1024)]
+tokens += ["pair-0", "pair-3", "pair-5", "pair-9"] * 80
+ranked = collections.Counter(tokens)
+initial_cache = [(index, index * 3) for index in history]
+Record = namedtuple("Record", "key value flag", defaults=(1,))
+
+
+def deque_fifo(repetitions: int):
+    queue = collections.deque(history)
+    checksum = 0
+    for index in range(repetitions):
+        queue.append(index)
+        checksum += queue.popleft()
+    return queue, checksum
+
+
+def deque_window(repetitions: int):
+    queue = collections.deque(history, maxlen=384)
+    checksum = 0
+    for index in range(repetitions):
+        queue.rotate(3 if index % 2 else -3)
+        queue.append(index)
+        checksum += queue[0]
+    return queue, checksum
+
+
+def group_events(repetitions: int):
+    groups = collections.defaultdict(list)
+    for index in range(repetitions):
+        groups[index % 193].append(index)
+    return groups
+
+
+def update_recency(repetitions: int):
+    cache = collections.OrderedDict(initial_cache)
+    checksum = 0
+    for index in range(repetitions):
+        key = index % 384
+        cache.move_to_end(key, last=index % 8 != 2)
+        if index % 8 == 0:
+            oldest, value = cache.popitem(last=False)
+            cache[oldest] = value + 1
+        checksum += cache[key]
+    return cache, checksum
+
+
+def make_record(index: int):
+    return Record(index, index % 257)
+
+
+def verify(case: str) -> str:
+    if case == "deque-fifo":
+        queue, checksum = deque_fifo(768)
+        return repr((list(queue), checksum))
+    if case == "deque-window":
+        window, checksum = deque_window(768)
+        return repr((list(window), window.maxlen, checksum))
+    if case == "counter-count":
+        counts = collections.Counter(tokens)
+        return repr((list(counts.items()), counts["absent"], counts.total()))
+    if case == "counter-top":
+        return repr(ranked.most_common(12))
+    if case == "defaultdict-group":
+        return repr(dict(group_events(512)))
+    if case == "ordereddict-lru":
+        cache, checksum = update_recency(768)
+        return repr((list(cache.items()), checksum))
+    row = make_record(260)
+    return repr((row, row._fields, row._asdict(), tuple(row)))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "deque-fifo":
+        _, checksum = deque_fifo(repetitions)
+    elif case == "deque-window":
+        _, checksum = deque_window(repetitions)
+    elif case == "counter-count":
+        for index in range(repetitions):
+            counts = collections.Counter(tokens)
+            checksum += counts["pair-0"] + counts["pair-5"] + len(counts)
+    elif case == "counter-top":
+        for index in range(repetitions):
+            best = ranked.most_common(12)
+            _, count = best[index % 12]
+            checksum += count
+    elif case == "defaultdict-group":
+        groups = group_events(repetitions)
+        for bucket in groups.values():
+            checksum += len(bucket) + bucket[-1]
+    elif case == "ordereddict-lru":
+        _, checksum = update_recency(repetitions)
+    else:
+        for index in range(repetitions):
+            row = make_record(index)
+            checksum += row.key + row.value + row.flag
+    return checksum
