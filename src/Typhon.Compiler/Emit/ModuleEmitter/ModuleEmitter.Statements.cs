@@ -144,7 +144,9 @@ namespace Typhon.Compiler.Emit
                     string defaults = capturedDefaults.Count > 0 ? ", " + KeywordArgs(capturedDefaults) : "";
                     string classFunction = $"global::Typhon.Runtime.PyClassDescriptors.ClassBodyFunction(" +
                         $"typeof({_cls.CsSelfType}), {CsString(f.Name)}, {CsString(implementation)}{defaults})";
-                    if (f.Decorators.Count == 1)
+                    if (f.Name == "__new__")
+                        classFunction = $"{Rt("staticmethod")}({classFunction})";
+                    else if (f.Decorators.Count == 1)
                         classFunction = $"{Rt("__invoke")}((object?){Paren(EmitValue(f.Decorators[0]))}, [{classFunction}])";
                     _w.Line($"{Esc(f.Name)} = {classFunction};");
                     break;

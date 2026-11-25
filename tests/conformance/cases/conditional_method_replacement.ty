@@ -1,0 +1,48 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+events: list[str] = []
+
+def enabled(value: bool) -> bool:
+    events.append("guard")
+    return value
+
+def default(label: str) -> int:
+    events.append(label)
+    return 10
+
+class Selected:
+    def copy(self, value: int = default("old default")) -> int:
+        return value + 1
+
+    if enabled(True):
+        fallback = copy
+
+        def copy(self, value: int = default("new default")) -> int:
+            if value < 0:
+                return self.fallback()
+            return value + 2
+
+class Skipped:
+    def copy(self, value: int = default("only default")) -> int:
+        return value + 3
+
+    if enabled(False):
+        fallback = copy
+
+        def copy(self, value: int = default("unused default")) -> int:
+            return value + 4
+
+print(Selected().copy(), Selected().copy(-1), Selected.copy(Selected(), value=0))
+print(Skipped().copy(), hasattr(Skipped, "fallback"))
+print(events)
+
+class Derived(Selected):
+    def inherited(self):
+        return super().copy(-1)
+
+    def stored(self):
+        return super().copy
+
+derived = Derived()
+print(derived.inherited(), derived.stored()(4))

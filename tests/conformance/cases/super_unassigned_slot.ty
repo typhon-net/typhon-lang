@@ -1,0 +1,20 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+def enabled(result: bool) -> bool:
+    return result
+
+class Ancestor:
+    def label(self) -> str:
+        return "inherited"
+
+class Optional(Ancestor):
+    if enabled(False):
+        def label(self) -> str:
+            return "never"
+
+class Leaf(Optional):
+    def read(self) -> str:
+        return super().label()
+
+print(Leaf().read())

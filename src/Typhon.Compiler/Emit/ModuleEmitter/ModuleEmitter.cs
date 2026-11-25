@@ -240,7 +240,9 @@ namespace Typhon.Compiler.Emit
                 if (s is ClassDef cdef)
                 {
                     var classDefaults = cdef.ConditionalModuleDefinition ? new List<Stmt>() : execStmts;
-                    foreach (var method in cdef.Body.OfType<FunctionDef>()) RegisterDefaultFields(method, cdef.Name, fields, classDefaults);
+                    foreach (var method in cdef.Body.OfType<FunctionDef>().Where(method =>
+                        !ExecutableClassStatements(cdef).Contains(method) || method.UsedInClassBody))
+                        RegisterDefaultFields(method, cdef.Name, fields, classDefaults);
                     if (cdef.ConditionalModuleDefinition && classDefaults.Count > 0)
                         _conditionalClassDefaults[cdef] = classDefaults;
                 }

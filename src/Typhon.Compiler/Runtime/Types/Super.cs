@@ -158,6 +158,12 @@ namespace Typhon.Stdlib
                         if (owner.GetProperty(name, Declared) is { GetMethod: { } getter } property && property.GetIndexParameters().Length == 0 &&
                             (getter.IsStatic || receiver != null) && (getter.IsStatic || descriptor != null || !owner.IsDefined(typeof(PySourceAttribute))))
                         {
+                            if (property.GetCustomAttribute<PyClassSlotAttribute>() is { } slot)
+                            {
+                                if (!PyClassDescriptors.TryReadSlot(property, slot, out var binding)) continue;
+                                result = PyMetaclasses.Bind(binding, receiver, __self_class__);
+                                return true;
+                            }
                             result = InvokeDirect(getter, receiver, []);
                             if (name == "__init_subclass__" && result is types.MethodType { __self__: Type } hook)
                                 result = new types.MethodType(hook.__func__, __self_class__);

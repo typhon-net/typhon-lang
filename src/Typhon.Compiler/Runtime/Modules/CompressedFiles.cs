@@ -108,18 +108,166 @@ namespace Typhon.Stdlib
         static EndOfStreamException Truncated() =>
             new("Compressed file ended before the end-of-stream marker was reached");
 
-        public static dynamic open(object filename, string mode = "rb", long compresslevel = 9,
+        public static dynamic open(object filename, string mode = "rb", long compresslevel = 6,
             string? encoding = null, string? errors = null, string? newline = null)
         {
-            if (mode is not ("r" or "rb" or "rt")) throw io.Unsupported("gzip mode " + mode);
-            bool text = mode == "rt";
-            if (!text && (encoding != null || errors != null || newline != null))
-                throw new ArgumentException("binary mode doesn't take an encoding, errors, or newline argument");
-            var (stream, name) = CompressedInput.Open(filename, raw => new GZipStream(raw, CompressionMode.Decompress));
-            var binary = new PyBinaryFile(stream, name, "rb", closefd: true);
+            bool text = mode.EndsWith('t');
+            if (mode is not ("r" or "rb" or "rt" or "w" or "wb" or "wt" or "a" or "ab" or "at" or "x" or "xb" or "xt"))
+                throw new ArgumentException("Invalid mode: " + Builtins.repr(mode));
+            if (!text)
+            {
+                if (encoding != null) throw new ArgumentException("Argument 'encoding' not supported in binary mode");
+                if (errors != null) throw new ArgumentException("Argument 'errors' not supported in binary mode");
+                if (newline != null) throw new ArgumentException("Argument 'newline' not supported in binary mode");
+            }
+
+            PyBinaryFile binary;
+            if (mode[0] == 'r')
+            {
+                var (stream, name) = CompressedInput.Open(filename, raw => new GZipStream(raw, CompressionMode.Decompress));
+                binary = new PyBinaryFile(stream, name, "rb", closefd: true);
+            }
+            else
+            {
+                binary = OpenWriter(filename, mode[0] + "b", compresslevel);
+            }
             if (!text) return binary;
             try { return new io.TextIOWrapper(binary, encoding, errors, newline); }
             catch { binary.close(); throw; }
+        }
+
+        static PyBinaryFile OpenWriter(object filename, string mode, long level)
+        {
+            bool pathLike = filename is string or PyBytes or Typhon.Runtime.Path ||
+                builtins.isinstance(filename, typeof(os_.PathLike));
+            bool fileLike = !pathLike && (Builtins.hasattr(filename, "write") || Builtins.hasattr(filename, "read"));
+            object? displayName = fileLike ? (object?)Builtins.getattr(filename, "name", "") : (object)os_.fspath(filename);
+            object name = displayName is string or PyBytes ? displayName : "";
+            Stream destination = fileLike ? new PyObjectStream(filename, leaveOpen: true) : StreamOps.OpenFile(os_.__path(name), mode);
+            try
+            {
+                if (level is < -1 or > 9) throw new ArgumentException("Invalid initialization option");
+                WriteHeader(destination, name, level);
+                return new GzipWriterFile(new GzipWriterStream(destination, (int)level), name);
+            }
+            catch { destination.Dispose(); throw; }
+        }
+
+        static void WriteHeader(Stream destination, object name, long level)
+        {
+            if (!destination.CanWrite) throw io.Unsupported("write");
+            ReadOnlySpan<byte> filename;
+            if (name is PyBytes bytes)
+                filename = os_.path.basename(bytes).Data;
+            else
+            {
+                try { filename = ByteOps.EncodeSingleByte(os_.path.basename((string)name), "latin-1", "strict")!.Data; }
+                catch (UnicodeEncodeError) { filename = ReadOnlySpan<byte>.Empty; }
+            }
+            if (filename.EndsWith(".gz"u8)) filename = filename[..^3];
+
+            Span<byte> header = stackalloc byte[10] { 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 };
+            if (!filename.IsEmpty) header[3] = 8;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (now is >= 0 and <= uint.MaxValue)
+                BinaryPrimitives.WriteUInt32LittleEndian(header[4..8], (uint)now);
+            header[8] = level == 9 ? (byte)2 : level == 1 ? (byte)4 : (byte)0;
+            destination.Write(header);
+            if (!filename.IsEmpty)
+            {
+                destination.Write(filename);
+                destination.WriteByte(0);
+            }
+        }
+
+        sealed class GzipWriterFile(GzipWriterStream stream, object name)
+            : PyBinaryFile(new io.FileIO(stream, name, "wb", closefd: true), "wb")
+        {
+            public override bool closed => !stream.CanWrite;
+            public override void close() => stream.Dispose();
+            public new long write(object data) { _checkClosed(); return StreamOps.Write(stream, ByteOps.Buffer(data)); }
+        }
+
+        sealed class GzipWriterStream(Stream destination, int level) : Stream
+        {
+            readonly GZipStream _gzip = new(new GzipPayloadStream(destination),
+                new ZLibCompressionOptions { CompressionLevel = level });
+            long _position;
+            bool _closed;
+
+            public override bool CanWrite => !_closed;
+            public override bool CanRead => false;
+            public override bool CanSeek => !_closed;
+            public override long Length => throw io.Unsupported("length");
+            public override long Position { get => _position; set => Seek(value, SeekOrigin.Begin); }
+            public override void Flush() => _gzip.Flush();
+            public override int Read(byte[] buffer, int offset, int count) => throw io.Unsupported("not readable");
+            public override void SetLength(long value) => throw io.Unsupported("truncate");
+
+            public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+            public override void Write(ReadOnlySpan<byte> buffer)
+            {
+                _gzip.Write(buffer);
+                _position += buffer.Length;
+            }
+
+            public override long Seek(long offset, SeekOrigin origin)
+            {
+                if (origin == SeekOrigin.Current) offset = checked(_position + offset);
+                else if (origin != SeekOrigin.Begin) throw new ArgumentException("Seek from end not supported");
+                if (offset < _position) throw new IOException("Negative seek in write mode");
+
+                const long pythonBufferSize = 4 * io.DEFAULT_BUFFER_SIZE;
+                long count = offset - _position;
+                // gzip.GzipFile.seek reports the offset before the trailing buffered zero bytes.
+                long reported = _position + count / pythonBufferSize * pythonBufferSize;
+                Span<byte> zeroes = stackalloc byte[4096];
+                zeroes.Clear();
+                while (_position < offset)
+                    Write(zeroes[..(int)Math.Min(zeroes.Length, offset - _position)]);
+                return reported;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && !_closed)
+                {
+                    _closed = true;
+                    _gzip.Dispose();
+                }
+                base.Dispose(disposing);
+            }
+        }
+
+        /// <summary>Suppresses the fixed gzip header generated by .NET, forwarding the compressed payload and trailer.</summary>
+        sealed class GzipPayloadStream(Stream destination) : Stream
+        {
+            int _headerBytes = 10;
+
+            public override bool CanRead => false;
+            public override bool CanWrite => destination.CanWrite;
+            public override bool CanSeek => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() => destination.Flush();
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+            public override void Write(ReadOnlySpan<byte> buffer)
+            {
+                int skip = Math.Min(_headerBytes, buffer.Length);
+                _headerBytes -= skip;
+                if (skip < buffer.Length)
+                    destination.Write(buffer[skip..]);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) destination.Dispose();
+                base.Dispose(disposing);
+            }
         }
     }
 

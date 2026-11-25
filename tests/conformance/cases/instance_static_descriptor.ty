@@ -1,0 +1,34 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import operator
+
+class Base:
+    @staticmethod
+    def scan(path):
+        raise NotImplementedError
+
+    @staticmethod
+    def combine(path, suffix):
+        raise NotImplementedError
+
+    def scan_children(self, path):
+        def children(current):
+            entries = self.scan(current)
+            for entry in entries:
+                yield entry
+        return list(children(path))
+
+    def path(self, start, end):
+        return self.combine(start, end)
+
+class Child(Base):
+    @staticmethod
+    def scan(path):
+        return [path, path + ".txt"]
+
+    combine = operator.add
+
+child = Child()
+print(child.scan_children("leaf"))
+print(child.path("folder/", "leaf"))

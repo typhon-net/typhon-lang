@@ -1,0 +1,47 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+
+def platform(name: str) -> bool:
+    return os.name == name
+
+class Initializer:
+    def __init__(self, number: int, *, tag: str = "base") -> None:
+        self.number = number
+        self.tag = tag
+
+class PosixOnly(Initializer):
+    if platform("nt"):
+        def __new__(cls, *args, **kwargs):
+            raise RuntimeError("disabled " + cls.__name__)
+
+class WindowsOnly(Initializer):
+    if not platform("nt"):
+        def __new__(cls, *args, **kwargs):
+            raise RuntimeError("disabled " + cls.__name__)
+
+if platform("nt"):
+    active = WindowsOnly
+    inactive = PosixOnly
+else:
+    active = PosixOnly
+    inactive = WindowsOnly
+value = active(7, tag="guard inactive")
+print(value.number, value.tag)
+try:
+    inactive(9, tag="guard active")
+except RuntimeError as error:
+    print(str(error) == "disabled " + inactive.__name__)
+
+class ParentAllocator:
+    def __new__(cls, number):
+        print("parent allocator", cls.__name__, number)
+        return object.__new__(cls)
+
+class ChildAllocator(ParentAllocator):
+    if platform("definitely-not-the-host"):
+        def __new__(cls, *args, **kwargs):
+            return "unreachable"
+
+print(type(ChildAllocator(11)).__name__)

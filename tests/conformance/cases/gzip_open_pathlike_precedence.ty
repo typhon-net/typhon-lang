@@ -1,0 +1,31 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import gzip
+import os
+import tempfile
+
+
+class PathWithWrite:
+    def __init__(self, path: str):
+        self.path = path
+        self.writes = 0
+
+    def __fspath__(self) -> str:
+        return self.path
+
+    def write(self, data: bytes) -> int:
+        self.writes += 1
+        return len(data)
+
+
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "both.gz")
+    destination = PathWithWrite(path)
+    print(isinstance(destination, os.PathLike))
+    with gzip.open(destination, "wb") as writer:
+        print(writer.name == path, writer.write(b"named path"))
+    print(destination.writes, os.path.exists(path))
+    if os.path.exists(path):
+        with gzip.open(path, "rb") as reader:
+            print(reader.read())

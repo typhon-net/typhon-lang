@@ -54,6 +54,7 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `pathlib` | Join and inspect paths, relative rename, directory entries, flat and recursive globs, binary reads, text writes and reads | 8,192, 8,192, 96, 96, 32, 512, 128 |
 | `struct` | Little- and big-endian records, native alignment and padding, offset buffer writes and reads, record stream iteration | 8,192, 8,192, 8,192, 16,384, 4,096, 64 |
 | `copy` | Shallow lists, dictionaries and sets, deep trees and cyclic graphs, shallow and deep copy hooks | 4,096, 4,096, 4,096, 128, 2,048, 4,096 |
+| `gzip` | Read a binary member, write small and large binary payloads, append members, write UTF-8 text | 64, 256, 64, 128, 128 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,

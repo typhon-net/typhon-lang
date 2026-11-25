@@ -39,8 +39,10 @@ CASES = {
                "pack-into": 16384, "unpack-from": 4096, "iter-unpack": 64},
     "copy": {"shallow-list": 4096, "shallow-dict": 4096, "shallow-set": 4096,
              "deep-tree": 128, "deep-graph": 2048, "copy-hooks": 4096},
+    "gzip": {"read-binary": 64, "write-small": 256, "write-large": 64, "append": 128, "write-text": 128},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
+SOURCE_DEPENDENCIES = {"pathlib": ("glob",)}
 PREPARE_MODULES = {"io", "os", "pathlib"}
 TYPHON_CLOCK = """
 from System import GC
@@ -74,6 +76,8 @@ def upstream_entry(library, module):
 
 def fingerprint_sources(library, modules):
     names = set(modules) | {UPSTREAM_MODULES.get(module, module) for module in modules}
+    for module in modules:
+        names.update(SOURCE_DEPENDENCIES.get(module, ()))
     files = set()
     for name in names:
         file = upstream_entry(library, name)
@@ -88,7 +92,8 @@ def entry_source(module, cases, backend):
     if backend == "source":
         if upstream != module:
             source = source.replace(f"import {module}\n", f"import {upstream} as {module}\n", 1)
-        source = f"#:pylib-source {upstream}\n" + source
+        selection = ",".join((upstream, *SOURCE_DEPENDENCIES.get(module, ())))
+        source = f"#:pylib-source {selection}\n" + source
     python = backend == "cpython"
     clock = PYTHON_CLOCK if python else TYPHON_CLOCK
     timestamp = "perf_counter_ns()" if python else "Stopwatch.GetTimestamp()"

@@ -1,0 +1,83 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import gzip
+import io
+import os
+import struct
+import tempfile
+import time
+
+
+def metadata(data: bytes) -> tuple[int, int, int, bytes]:
+    flags = data[3]
+    extra_flags = data[8]
+    operating_system = data[9]
+    original = b""
+    if flags & 8:
+        original = data[10:].split(b"\x00", 1)[0]
+    return flags, extra_flags, operating_system, original
+
+
+before = int(time.time())
+destination = io.BytesIO()
+writer = gzip.open(destination, "wb", compresslevel=1)
+header = destination.getvalue()
+stamp, = struct.unpack_from("<I", header, 4)
+print(header[:3].hex(), len(header), before <= stamp <= int(time.time()), metadata(header))
+print(writer.mode, writer.tell(), writer.writable(), writer.readable(), writer.seekable())
+print(writer.write(b"first"), writer.tell(), writer.seek(2, 1), writer.write(bytearray(b"!")))
+try:
+    writer.seek(0)
+except OSError as error:
+    print(type(error).__name__, str(error))
+try:
+    writer.seek(0, 2)
+except ValueError as error:
+    print(type(error).__name__, str(error))
+writer.flush()
+writer.close()
+writer.close()
+print(writer.closed, destination.closed, gzip.decompress(destination.getvalue()))
+with gzip.open(destination, "ab", compresslevel=0) as extra:
+    print(extra.mode, extra.tell(), extra.write(b"second"))
+print(gzip.decompress(destination.getvalue()))
+destination.seek(0)
+with gzip.open(destination, "rb") as reader:
+    print(reader.read())
+print(destination.closed)
+
+discard = io.BytesIO(b"abc")
+with gzip.open(discard, "ab") as extra:
+    extra.write(b"replacement")
+print(gzip.decompress(discard.getvalue()))
+
+empty = io.BytesIO()
+with gzip.open(empty, "w"):
+    print("empty open", len(empty.getvalue()))
+print("empty close", len(empty.getvalue()), gzip.decompress(empty.getvalue()))
+
+text = io.BytesIO()
+with gzip.open(text, "wt", encoding="utf-8", newline="\r\n") as writer:
+    print(writer.write("café Δelta\n"))
+print(text.closed, gzip.decompress(text.getvalue()).hex())
+
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "café.gz")
+    with gzip.open(path, "xb", compresslevel=9) as first:
+        print(first.name == path, first.mode, first.write(b"path "))
+    with gzip.open(path, "ab") as following:
+        print(following.name == path, following.mode, following.write(b"append"))
+    with open(path, "rb") as compressed:
+        data = compressed.read()
+        print(metadata(data), gzip.decompress(data))
+    try:
+        gzip.open(path, "xb")
+    except FileExistsError:
+        print("exclusive open refused")
+
+    path = os.path.join(folder, "Δelta.gz")
+    with gzip.open(path, "wt", encoding="utf-8") as writer:
+        print(writer.write("file text"))
+    with open(path, "rb") as compressed:
+        print(metadata(compressed.read()))

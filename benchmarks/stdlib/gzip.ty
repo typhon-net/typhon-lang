@@ -1,0 +1,67 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import gzip
+from io import BytesIO
+
+small = b"Typhon gzip fixture\x00\xff\n" * 24
+large = b"frame: alpha beta gamma\x00delta\xff\n" * 8192
+text = "café Δelta\nsecond line\n" * 32
+compressed = gzip.compress(large, compresslevel=6, mtime=0)
+
+
+def payload(case: str) -> bytes:
+    if case == "write-large":
+        return large
+    if case == "write-text":
+        return text.encode("utf-8")
+    if case == "append":
+        return small * 3
+    return small
+
+
+def write_member(case: str) -> tuple[bytes, int]:
+    destination = BytesIO()
+    count = 0
+    if case == "write-text":
+        with gzip.open(destination, "wt", compresslevel=6, encoding="utf-8", newline="\n") as stream:
+            count = stream.write(text)
+    else:
+        first = small if case == "append" else payload(case)
+        with gzip.open(destination, "wb", compresslevel=6) as stream:
+            count = stream.write(first)
+        if case == "append":
+            for _ in range(2):
+                destination.seek(0, 2)
+                with gzip.open(destination, "ab", compresslevel=6) as stream:
+                    count += stream.write(small)
+    packed = destination.getvalue()
+    destination.close()
+    return packed, count
+
+
+def read_member() -> bytes:
+    with gzip.open(BytesIO(compressed), "rb") as stream:
+        return stream.read()
+
+
+def verify(case: str) -> str:
+    if case == "read-binary":
+        data = read_member()
+        return repr((len(data), data == large))
+    packed, count = write_member(case)
+    output = gzip.decompress(packed)
+    return repr((count, len(output), output == payload(case), packed.startswith(b"\x1f\x8b\x08")))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "read-binary":
+        for _ in range(repetitions):
+            checksum += len(read_member())
+    else:
+        for _ in range(repetitions):
+            packed, count = write_member(case)
+            if packed.startswith(b"\x1f\x8b\x08"):
+                checksum += count
+    return checksum

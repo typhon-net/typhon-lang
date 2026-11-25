@@ -1,0 +1,9 @@
+True True
+structure.txt
+False False
+True
+True True
+True True
+True
+registration requires a class
+registered instance still needs __fspath__

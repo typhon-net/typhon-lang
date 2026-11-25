@@ -976,8 +976,12 @@ namespace Typhon.Compiler.Emit
             }
             if (a.Target is CallExpr sc && sc.Func is NameExpr sn && sn.Id == "super" && sc.Args.Count == 0 &&
                 (_m.IsGdScript || _scope?.HasSelf == true))
+            {
+                if (!_m.IsGdScript && !IsShadowed("super") && HasConditionalParentMethod(a.Name))
+                    return $"{Rt("getattr")}((object?){Paren(ImplicitSuperObject())}, {CsString(a.Name)})";
                 return _scope?.ReboundReceiver == null ? "base." + Esc(a.Name) :
                     $"{Rt("getattr")}((object?){Paren(EmitExpr(sc))}, {CsString(a.Name)})";
+            }
             // np.random.random(...): C# forbids a member named like its class, the numpy library exposes it as random_sample
             if (a.Name == "random" && a.Target is AttributeExpr inner && inner.Name == "random" && DottedName(inner.Target) is string mod &&
                 (_dotnetAliases.TryGetValue(mod, out var target0) ? target0 : mod) == "Typhon.Stdlib.numpy")

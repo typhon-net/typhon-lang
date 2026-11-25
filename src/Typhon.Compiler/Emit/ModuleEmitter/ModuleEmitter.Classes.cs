@@ -707,8 +707,13 @@ namespace Typhon.Compiler.Emit
             depth < 20 && (ExecutableClassStatements(definition).SelectMany(ClassBodyMethods).Any(method => method.Name == name) ||
                 TyphonBases(definition).Any(parent => HasConditionalClassMethod(parent, name, depth + 1)));
 
+        bool HasConditionalParentMethod(string name) =>
+            _cls != null && HasSelfInScope() && TyphonBases(_cls.Def).Any(parent => HasConditionalClassMethod(parent, name));
+
         bool IsConditionalClassMethodReference(AttributeExpr member)
         {
+            if (member.Target is CallExpr { Func: NameExpr { Id: "super" }, Args.Count: 0 } && !IsShadowed("super"))
+                return HasConditionalParentMethod(member.Name);
             if (DottedName(member.Target) is string dotted && TryResolveType(dotted, 0, out _, out var declared) && declared != null)
                 return HasConditionalClassMethod(declared, member.Name);
             var owner = member.Target is NameExpr { Id: "self" } && HasSelfInScope() ? _cls?.Def :
@@ -719,18 +724,22 @@ namespace Typhon.Compiler.Emit
         static bool CapturesClassBodyDefault(Param parameter) =>
             parameter.Default != null && parameter.Default is not ConstExpr;
 
-        FunctionDef ClassBodyImplementation(FunctionDef definition, string name) => new FunctionDef
+        FunctionDef ClassBodyImplementation(FunctionDef definition, string name)
         {
-            Name = name, PyName = definition.Name, Line = definition.Line, Col = definition.Col,
-            Params = definition.Params.Select(parameter => CapturesClassBodyDefault(parameter) ? new Param
+            var implementation = new FunctionDef
             {
-                Name = parameter.Name, Annotation = parameter.Annotation, Kind = parameter.Kind,
-                Line = parameter.Line, Col = parameter.Col, PositionalOnly = parameter.PositionalOnly,
-                KeywordOnly = parameter.KeywordOnly,
-            } : parameter).ToList(),
-            Returns = definition.Returns, Body = definition.Body, IsAsync = definition.IsAsync,
-            Decorators = definition.UsedInClassBody ? new List<Expr> { new NameExpr { Id = "staticmethod" } } : new List<Expr>(),
-        };
+                Name = name, PyName = definition.Name, Line = definition.Line, Col = definition.Col,
+                Params = definition.Params.Select(parameter => CapturesClassBodyDefault(parameter) ? new Param
+                {
+                    Name = parameter.Name, Annotation = parameter.Annotation, Kind = parameter.Kind,
+                    Line = parameter.Line, Col = parameter.Col, PositionalOnly = parameter.PositionalOnly,
+                    KeywordOnly = parameter.KeywordOnly,
+                } : parameter).ToList(),
+                Returns = definition.Returns, Body = definition.Body, IsAsync = definition.IsAsync,
+                Decorators = definition.UsedInClassBody ? new List<Expr> { new NameExpr { Id = "staticmethod" } } : new List<Expr>(),
+            };
+            return definition.Name == "__new__" ? StaticAllocator(implementation) : implementation;
+        }
 
         static bool IsExecutableClassStatement(Stmt statement, HashSet<string> reserved, bool nested = false) => statement switch
         {
@@ -744,7 +753,7 @@ namespace Typhon.Compiler.Emit
                 .All(name => name != "*" && !reserved.Contains(name)),
             FunctionDef method => method.UsedInClassBody ||
                 nested && !reserved.Contains(method.Name) &&
-                ClassModel.CanBindClassBodyFunction(method, allowProperty: true, allowCapturedDefaults: true),
+                ClassModel.CanBindClassBodyFunction(method, allowProperty: true, allowCapturedDefaults: true, allowAllocator: true),
             PassStmt or BreakStmt or ContinueStmt => nested,
             IfStmt branch => branch.Body.Concat(branch.OrElse).All(s => IsExecutableClassStatement(s, reserved, nested: true)),
             WhileStmt loop => loop.Body.Concat(loop.OrElse).All(s => IsExecutableClassStatement(s, reserved, nested: true)),
@@ -789,7 +798,29 @@ namespace Typhon.Compiler.Emit
                 AnnAssignStmt annotation => NamesIn(annotation.Target),
                 _ => Enumerable.Empty<string>(),
             }));
+            var replacements = new HashSet<string>();
+            if (!_m.IsGdScript && definition.TypeParams.Count == 0 && !HasUserMetaclass(definition))
+            {
+                var conditionalNames = new HashSet<string>(definition.Body.OfType<IfStmt>().SelectMany(ClassBodyMethods)
+                    .Select(method => method.Name));
+                foreach (var method in definition.Body.OfType<FunctionDef>())
+                {
+                    if (!conditionalNames.Contains(method.Name) || method.Name.StartsWith("__") ||
+                        method.Decorators.Count > 0 ||
+                        !ClassModel.CanBindClassBodyFunction(method, allowCapturedDefaults: true) ||
+                        MethodFamily(definition).Any(other => other != definition && other.Body.OfType<FunctionDef>()
+                            .Any(inherited => inherited.Name == method.Name && !inherited.IsMissingMethodStub)))
+                        continue;
+                    replacements.Add(method.Name);
+                }
+                reserved.ExceptWith(replacements);
+            }
+
             statements = new HashSet<Stmt>(definition.Body.Where(s => IsExecutableClassStatement(s, reserved)));
+            var replaced = new HashSet<string>(statements.OfType<IfStmt>().SelectMany(ClassBodyMethods)
+                .Where(method => replacements.Contains(method.Name)).Select(method => method.Name));
+            // The initial method and branch definitions share one Python namespace slot.
+            statements.UnionWith(definition.Body.OfType<FunctionDef>().Where(method => replaced.Contains(method.Name)));
             _executableClassStatements[definition] = statements;
             return statements;
         }
@@ -930,7 +961,8 @@ namespace Typhon.Compiler.Emit
 
         void EmitClassBody(ClassDef c, ClassContext ctx, List<Expr> bases, bool isAbstract)
         {
-            var methods = c.Body.OfType<FunctionDef>().Where(method => !method.UsedInClassBody).ToList();
+            var executableStatements = ExecutableClassStatements(c);
+            var methods = c.Body.OfType<FunctionDef>().Where(method => !executableStatements.Contains(method)).ToList();
             bool hasGetAttr = DefinesInHierarchy(c, "__getattr__");
             bool hasListBase = HasListBase(c);
             bool maySkipInitializer = (UsesCustomAllocation(c) || hasListBase) && CustomInitializerOwner(c) != null;
@@ -1004,7 +1036,6 @@ namespace Typhon.Compiler.Emit
                 Obs.MethodReturns[TypeInference.ClassKey(_m, c.Name)] = new Dictionary<string, string>(ctx.MethodReturnTypes);
             bool isDataclass = HasDecorator(c.Decorators, "dataclass");
             var dataFields = new List<AnnAssignStmt>();
-            var executableStatements = ExecutableClassStatements(c);
             foreach (var method in c.Body.Where(executableStatements.Contains).SelectMany(ClassBodyMethods))
                 ctx.ClassBodyImplementations.Add(method, "__typhon_branch_" + NewTmp("method"));
             EmitLateClassSlots(c, ctx, executableStatements, declared);
@@ -1084,7 +1115,7 @@ namespace Typhon.Compiler.Emit
                         _w.Line($"{SurfaceVisibility(Visibility(n.Id, false), type)} {GdStaticKeyword(c, n.Id, a.Value, type)} {type} {Esc(n.Id)} = {Checked(value)};");
                         break;
                     }
-                    case FunctionDef f when !f.UsedInClassBody:
+                    case FunctionDef f when !executableStatements.Contains(f):
                         ctx.Members.Add(f.Name);
                         if (metaclassBody && IsPythonClassBodyMember(f)) PublishCompiledClassMember(ctx, f.Name);
                         break;
@@ -1812,7 +1843,7 @@ namespace Typhon.Compiler.Emit
             if (f.UsesObjectReturnSlot) sig.Scope.ReturnType = sig.ReturnType = "dynamic";
             bool metaclassMethod = _metaclassMethods.Contains(f);
             if (isStaticDecl && (f.Name == "__new__" && UsesCustomAllocation(ctx.Def) ||
-                MultipleInheritance.IsCopiedAllocator(f) || metaclassMethod))
+                f.PyName == "__new__" || metaclassMethod))
                 sig.Scope.ClassArgument = f.Params[0].Name;
             string mods = MethodModifiers(f, ctx, bases, out bool isStatic, out bool isAbstract);
             if (!_m.IsGdScript && f.HidesBaseMethod && mods.Contains(" override"))

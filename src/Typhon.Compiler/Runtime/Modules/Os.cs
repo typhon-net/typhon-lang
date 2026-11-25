@@ -405,6 +405,7 @@ namespace Typhon.Stdlib
         {
             public PathLike() { }
             public abstract string __fspath__();
+            public static Type register(object? subclass) => _abc._abc_register(typeof(PathLike), subclass);
         }
 
         /// <summary>A path argument as a str: a str, a bytes path (UTF-8), an os.PathLike, pathlib.Path.</summary>

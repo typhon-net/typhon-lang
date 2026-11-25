@@ -715,13 +715,14 @@ namespace Typhon.Compiler.Emit
         }
 
         internal static bool CanBindClassBodyFunction(FunctionDef definition, bool allowProperty = false,
-            bool allowCapturedDefaults = false) =>
+            bool allowCapturedDefaults = false, bool allowAllocator = false) =>
             (definition.Decorators.Count == 0 || allowProperty && definition.Decorators.Count == 1 &&
                 definition.Decorators[0] is (NameExpr { Id: "property" } or
                     AttributeExpr { Target: NameExpr, Name: "getter" or "setter" or "deleter" })) &&
             definition.TypeParams.Count == 0 && definition.Params.Count > 0 &&
             (allowCapturedDefaults || definition.Params.All(parameter => parameter.Default == null || parameter.Default is ConstExpr)) &&
-            definition.Name is not ("__init__" or "__new__");
+            definition.Name != "__init__" && (definition.Name != "__new__" ||
+                allowAllocator && !definition.IsAsync && definition.Params[0].Kind == ParamKind.Normal);
 
         /// <summary>__rmul__ = __mul__ in a class body: a method of the new name with the same parameters and body.</summary>
         static void AddMethodAliases(ClassDef c, bool chainedOnly = false)

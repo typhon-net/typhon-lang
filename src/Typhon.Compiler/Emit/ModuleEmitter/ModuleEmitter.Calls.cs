@@ -640,6 +640,8 @@ namespace Typhon.Compiler.Emit
             if (Obs != null && runtimeCodeNamespaces) ObserveRuntimeNamespaceArguments(c.Args);
             if (!_m.IsGdScript && ConditionalClassReference(c.Func))
                 return InvokePythonValue($"(object?){Paren(EmitLooseValue(c.Func))}", c.Args);
+            if (!_m.IsGdScript && c.Func is AttributeExpr conditional && IsConditionalClassMethodReference(conditional))
+                return InvokePythonValue($"(object?){Paren(EmitExpr(conditional))}", c.Args);
             if (!_m.IsGdScript && c.Func is NameExpr exception &&
                 (exception.Id == "OverflowError" && c.Args.Count > 0 ||
                     exception.Id is "TypeError" or "ValueError" or "RuntimeError" or "Exception" or "BaseException" &&
@@ -805,7 +807,7 @@ namespace Typhon.Compiler.Emit
             if (LatePythonMethodCall(c) is string logicalMethod) return logicalMethod;
             if (SourceVoidValueCall(c) is string voidValue) return voidValue;
             // a call that is none of those: a Typhon function or class, a .NET method or constructor, typed by its arguments
-            string instanceStatic = StaticThroughInstance(c.Func, out bool classMethodBinding);
+            string instanceStatic = StaticThroughInstance(c.Func, out bool descriptorBinding);
             string func = c.Func is NameExpr cfn ? EmitName(cfn) : instanceStatic ?? EmitCallee(c.Func);
             if (c.Func is LambdaExpr || c.Func is IfExpr) func = Paren(func);
             var typedAt = TypedParamPositions(c);
@@ -825,7 +827,7 @@ namespace Typhon.Compiler.Emit
                 };
             }
             // a call with a late-bound argument or receiver is dispatched dynamically: lambdas need a delegate type there
-            bool dynamicCall = classMethodBinding || c.Args.Any(a => InferType(a.Value) == "dynamic") ||
+            bool dynamicCall = descriptorBinding || c.Args.Any(a => InferType(a.Value) == "dynamic") ||
                 c.Func is AttributeExpr da && (InferType(da.Target) == "dynamic" || TypeObjectMember(da) || IsConditionalClassMethodReference(da));
             var typhonTarget = CallTarget(c, out _);
             bool typedFunctionArgs = typhonTarget != null && TypedCall(typhonTarget, c.Args);
@@ -1420,11 +1422,11 @@ namespace Typhon.Compiler.Emit
 
         /// <summary>
         /// obj.m(...) / self.m(...) where m is a @staticmethod or @classmethod of obj's Typhon class.
-        /// A classmethod binds to the receiver's actual class, including a subclass.
+        /// Python looks up both descriptors on the receiver's actual class.
         /// </summary>
-        string StaticThroughInstance(Expr func, out bool classMethodBinding)
+        string StaticThroughInstance(Expr func, out bool descriptorBinding)
         {
-            classMethodBinding = false;
+            descriptorBinding = false;
             if (!(func is AttributeExpr a) || !(a.Target is NameExpr tn)) return null;
             if (TryResolveType(tn.Id, 0, out _, out _) && !IsLocal(tn.Id)) return null; // already through the class
             string t = tn.Id == "self" && _cls != null && HasSelfInScope() ? _cls.CsSelfType : InferType(a.Target);
@@ -1433,10 +1435,11 @@ namespace Typhon.Compiler.Emit
             {
                 var m = k.Body.OfType<FunctionDef>().FirstOrDefault(f => f.Name == a.Name);
                 if (m == null) continue;
-                classMethodBinding = HasDecorator(m.Decorators, "classmethod");
-                if (classMethodBinding)
+                bool staticMethod = HasDecorator(m.Decorators, "staticmethod");
+                descriptorBinding = HasDecorator(m.Decorators, "classmethod") || !_m.IsGdScript && staticMethod;
+                if (descriptorBinding)
                     return $"{Rt("getattr")}((object?){Paren(EmitExpr(a.Target))}, {CsString(a.Name)})";
-                return HasDecorator(m.Decorators, "staticmethod") ? $"{t}.{Esc(a.Name)}" : null;
+                return staticMethod ? $"{t}.{Esc(a.Name)}" : null;
             }
             return null;
         }

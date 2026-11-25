@@ -1,0 +1,25 @@
+#:pylib-source pathlib,glob
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import glob
+import pathlib
+from tempfile import TemporaryDirectory
+
+assert getattr(pathlib, "__file__", None) is not None
+assert getattr(glob, "__file__", None) is not None
+
+path = pathlib.Path("assets", "cache").joinpath("café.txt")
+print(path.as_posix(), path.name, path.stem, path.suffix, path.parts)
+
+with TemporaryDirectory() as directory:
+    root = pathlib.Path(directory)
+    child = root / "sub"
+    child.mkdir()
+    (root / "a.txt").write_bytes(b"alpha")
+    (child / "b.txt").write_bytes(b"beta")
+    (root / "raw.dat").write_bytes(b"data")
+    print(sorted(entry.name for entry in root.iterdir()))
+    print(sorted(entry.name for entry in root.glob("*.txt")))
+    print(sorted(entry.relative_to(root).as_posix() for entry in root.rglob("*.txt")))
+    print((child / "b.txt").read_bytes())

@@ -1,0 +1,21 @@
+1f8b08 10 True (0, 4, 255, b'')
+wb 0 True False True
+5 5 5 1
+OSError Negative seek in write mode
+ValueError Seek from end not supported
+True False b'first\x00\x00!'
+wb 0 6
+b'first\x00\x00!second'
+b'first\x00\x00!second'
+False
+b'replacement'
+empty open 10
+empty close 20 b''
+11
+False 636166c3a920ce94656c74610d0a
+True wb 5
+True wb 6
+(8, 2, 255, b'caf\xe9') b'path append'
+exclusive open refused
+9
+(0, 0, 255, b'')

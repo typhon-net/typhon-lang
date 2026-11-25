@@ -1,0 +1,30 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+
+class Structural:
+    def __fspath__(self) -> str:
+        return "structure.txt"
+
+class Virtual:
+    pass
+
+class Descendant(Virtual):
+    pass
+
+print(issubclass(Structural, os.PathLike), isinstance(Structural(), os.PathLike))
+print(os.fspath(Structural()))
+print(issubclass(Virtual, os.PathLike), issubclass(Descendant, os.PathLike))
+print(os.PathLike.register(Virtual) is Virtual)
+print(issubclass(Virtual, os.PathLike), issubclass(Descendant, os.PathLike))
+print(isinstance(Virtual(), os.PathLike), isinstance(Descendant(), os.PathLike))
+print(os.PathLike.register(Structural) is Structural)
+try:
+    os.PathLike.register(Structural())
+except TypeError:
+    print("registration requires a class")
+try:
+    os.fspath(Virtual())
+except TypeError:
+    print("registered instance still needs __fspath__")

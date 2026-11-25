@@ -112,6 +112,8 @@ keeping the same Python import. Multiple module names can be separated by spaces
 or commas. Typhon prefers its pinned CPython copy when one is bundled. Set
 `TYPHON_PYLIB` or add `#:pylib DIR` to select a specific installation. The
 `#:pylib DIR` directive also enables fallback to that library for other missing modules.
+Use `#:pylib-source pathlib,glob` to select the original `pathlib` package
+and the original `glob` helpers it uses.
 
 
 The module is compiled like a module of the program: its functions get typed versions for the program's calls, and the
