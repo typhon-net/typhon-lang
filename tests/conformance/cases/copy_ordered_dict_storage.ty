@@ -1,0 +1,57 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import copy as copier
+from copy import copy as snapshot
+from typing import Any
+
+
+def late_copy(value: Any) -> Any:
+    return snapshot(value)
+
+
+class HookedDict(dict):
+    def __copy__(self) -> HookedDict:
+        result = HookedDict()
+        result["copied"] = self["count"] + 1
+        return result
+
+    def __deepcopy__(self, memo: object) -> HookedDict:
+        result = HookedDict()
+        result["copied"] = self["count"] + 2
+        return result
+
+
+child = [4, 9]
+ordered: dict[str, list[int]] = {"last": [0], "first": child, "alias": child}
+del ordered["last"]
+ordered["last"] = [7]
+cloned = copier.copy(ordered)
+deep = copier.deepcopy(ordered)
+child.append(12)
+del cloned["last"]
+print(list(ordered), list(cloned), list(deep))
+print(cloned is not ordered, cloned["first"] is child, cloned["first"] is cloned["alias"])
+print(deep["first"], deep["first"] is deep["alias"], deep["first"] is not child)
+print(late_copy(ordered))
+
+def mixed_keys() -> Any:
+    return {1: "number", None: "null", "x": "text"}
+
+
+mixed = mixed_keys()
+print(mixed.get(1.0, "absent"), mixed.get(True, "absent"))
+cached = snapshot(mixed)
+print(len(cached), list(cached), cached.get(1.0, "absent"), cached.get(True, "absent"), cached.get(None, "absent"))
+print(len(late_copy(mixed)), late_copy(mixed).get(1.0, "absent"))
+
+cycle: list[object] = []
+cycle.append(cycle)
+cycle.append(child)
+cycle.append(child)
+deep_cycle = copier.deepcopy(cycle)
+print(deep_cycle[0] is deep_cycle, deep_cycle[1] is deep_cycle[2], deep_cycle[1] is not child)
+
+hook = HookedDict()
+hook["count"] = 42
+print(copier.copy(hook)["copied"], copier.deepcopy(hook)["copied"], list(hook))

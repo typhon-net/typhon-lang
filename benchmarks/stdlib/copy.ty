@@ -1,0 +1,83 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import copy
+
+
+class CopyHook:
+    def __init__(self, value: int):
+        self.value = value
+
+    def __copy__(self) -> CopyHook:
+        return CopyHook(self.value + 1)
+
+    def __deepcopy__(self, memo: object) -> CopyHook:
+        return CopyHook(self.value + 2)
+
+
+rows: list[list[int]] = [[index, index * 2, index * 3] for index in range(128)]
+buckets: dict[str, list[int]] = {}
+for index in range(256):
+    buckets["entry-" + str(index)] = rows[index % len(rows)]
+offsets = set(range(384))
+tree: dict[str, list[list[int]]] = {"front": rows[:64], "back": rows[64:], "full": rows}
+
+child = [17, 19]
+cycle: list[object] = []
+backlink: dict[str, object] = {"back": cycle}
+cycle.append(backlink)
+cycle.append(child)
+cycle.append(child)
+hook = CopyHook(31)
+
+
+def verify(case: str) -> str:
+    if case == "shallow-list":
+        shallow_rows = copy.copy(rows)
+        return repr((shallow_rows is not rows, shallow_rows[0] is rows[0], shallow_rows[:2]))
+    if case == "shallow-dict":
+        shallow_dict = copy.copy(buckets)
+        return repr((shallow_dict is not buckets, shallow_dict["entry-0"] is rows[0],
+                     list(shallow_dict)[:4], shallow_dict["entry-6"]))
+    if case == "shallow-set":
+        shallow_set = copy.copy(offsets)
+        return repr((shallow_set is not offsets, len(shallow_set), min(shallow_set), max(shallow_set)))
+    if case == "deep-tree":
+        deep_tree = copy.deepcopy(tree)
+        return repr((deep_tree is not tree, deep_tree["front"] is not tree["front"],
+                     deep_tree["front"][0] is deep_tree["full"][0],
+                     deep_tree["front"][0] is not rows[0], deep_tree["back"][:2]))
+    if case == "deep-graph":
+        deep_graph = copy.deepcopy(cycle)
+        edge = deep_graph[0]
+        return repr((deep_graph is not cycle, edge["back"] is deep_graph,
+                     deep_graph[1] is deep_graph[2], deep_graph[1] is not child, deep_graph[2]))
+    return repr((copy.copy(hook).value, copy.deepcopy(hook).value, hook.value))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "shallow-list":
+        for index in range(repetitions):
+            shallow_rows = copy.copy(rows)
+            checksum += len(shallow_rows) + shallow_rows[index % 128][2]
+    elif case == "shallow-dict":
+        for _ in range(repetitions):
+            shallow_dict = copy.copy(buckets)
+            checksum += len(shallow_dict) + shallow_dict["entry-47"][1]
+    elif case == "shallow-set":
+        for index in range(repetitions):
+            shallow_set = copy.copy(offsets)
+            checksum += len(shallow_set) + (1 if index % 384 in shallow_set else 0)
+    elif case == "deep-tree":
+        for index in range(repetitions):
+            deep_tree = copy.deepcopy(tree)
+            checksum += len(deep_tree) + deep_tree["back"][index % 64][2]
+    elif case == "deep-graph":
+        for _ in range(repetitions):
+            deep_graph = copy.deepcopy(cycle)
+            checksum += len(deep_graph) + len(deep_graph[1])
+    else:
+        for _ in range(repetitions):
+            checksum += copy.copy(hook).value + copy.deepcopy(hook).value
+    return checksum

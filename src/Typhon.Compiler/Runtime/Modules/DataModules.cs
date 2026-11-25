@@ -397,6 +397,10 @@ namespace Typhon.Stdlib
         static readonly MethodInfo Clone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         public static T copy<T>(T x) => (T)Shallow(x)!;
+        public static OrderedDictionary<K, V> copy<K, V>(OrderedDictionary<K, V> value) where K : notnull =>
+            value != null && value.GetType() == typeof(OrderedDictionary<K, V>)
+                ? Builtins.copy(value)
+                : (OrderedDictionary<K, V>)Shallow(value)!;
         public static T deepcopy<T>(T x) => (T)Deep(x, new Dictionary<object, object?>(ReferenceEqualityComparer.Instance))!;
         public static T deepcopy<T>(T x, IDictionary<object, object?> memo) => (T)Deep(x, memo)!;
 
@@ -412,6 +416,13 @@ namespace Typhon.Stdlib
             if (t.GetMethod("copy", Type.EmptyTypes) is MethodInfo cp && cp.ReturnType != typeof(void)) return cp.Invoke(o, null);
             if (t.IsGenericType && (t.GetGenericTypeDefinition() == typeof(List<>) || t.GetGenericTypeDefinition() == typeof(HashSet<>)))
                 return Activator.CreateInstance(t, o);
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(OrderedDictionary<,>))
+            {
+                var comparer = t.GetProperty(nameof(OrderedDictionary<object, object>.Comparer))!.GetValue(o);
+                return Activator.CreateInstance(t,
+                    BindingFlags.Public | BindingFlags.Instance | BindingFlags.DoNotWrapExceptions,
+                    binder: null, args: [o, comparer], culture: null);
+            }
             if (o is IDictionary d && t.GetConstructor(Type.EmptyTypes) != null)
             {
                 var n = (IDictionary)Activator.CreateInstance(t)!;

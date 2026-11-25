@@ -1,0 +1,9 @@
+['first', 'alias', 'last'] ['first', 'alias'] ['first', 'alias', 'last']
+True True True
+[4, 9] True True
+{'first': [4, 9, 12], 'alias': [4, 9, 12], 'last': [7]}
+number number
+3 [1, None, 'x'] number number null
+3 number
+True True True
+43 44 ['count']

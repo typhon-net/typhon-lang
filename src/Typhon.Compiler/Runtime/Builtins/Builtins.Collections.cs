@@ -619,7 +619,8 @@ namespace Typhon.Runtime
         public static OrderedDictionary<K, V> fromkeys<K, V>(IEnumerable<K> keys, V value) where K : notnull { var d = new OrderedDictionary<K, V>(); foreach (var k in keys) d[PyNoneDictKey.Store(k)] = value; return d; }
         public static OrderedDictionary<K, object?> fromkeys<K>(IEnumerable<K> keys) where K : notnull => fromkeys<K, object?>(keys, null);
         public static Dictionary<K, V> copy<K, V>(this Dictionary<K, V> d) where K : notnull => new Dictionary<K, V>(d);
-        public static OrderedDictionary<K, V> copy<K, V>(this OrderedDictionary<K, V> d) where K : notnull => dict(d);
+        public static OrderedDictionary<K, V> copy<K, V>(this OrderedDictionary<K, V> d) where K : notnull =>
+            d.GetType() == typeof(OrderedDictionary<K, V>) ? new OrderedDictionary<K, V>(d, d.Comparer) : dict(d);
         public static (K, V) popitem<K, V>(this OrderedDictionary<K, V> d) where K : notnull
         {
             if (d.Count == 0) throw new KeyNotFoundException("popitem(): dictionary is empty");

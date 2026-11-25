@@ -53,6 +53,7 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `functools` | LRU hits and churn, unbounded keyword cache, positional and keyword partial, reducer folds, single dispatch, cached property reads, comparator-key sorting | 32,768, 16,384, 16,384, 32,768, 16,384, 512, 8,192, 32,768, 256 |
 | `pathlib` | Join and inspect paths, relative rename, directory entries, flat and recursive globs, binary reads, text writes and reads | 8,192, 8,192, 96, 96, 32, 512, 128 |
 | `struct` | Little- and big-endian records, native alignment and padding, offset buffer writes and reads, record stream iteration | 8,192, 8,192, 8,192, 16,384, 4,096, 64 |
+| `copy` | Shallow lists, dictionaries and sets, deep trees and cyclic graphs, shallow and deep copy hooks | 4,096, 4,096, 4,096, 128, 2,048, 4,096 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,
