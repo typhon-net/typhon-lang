@@ -605,8 +605,11 @@ namespace Typhon.Stdlib
             if (!Directory.Exists(path)) throw File.Exists(path) ? OsErrors.NotADirectory(path) : OsErrors.PathNotFound(path);
         }
 
+        internal static FileSystemEnumerable<T> ProjectDirectory<T>(string path, FileSystemEnumerable<T>.FindTransform transform) =>
+            new(path, transform, DirectoryListingOptions);
+
         static FileSystemEnumerable<string> DirectoryNames(string path) =>
-            new(path, static (ref FileSystemEntry entry) => entry.FileName.ToString(), DirectoryListingOptions);
+            ProjectDirectory(path, static (ref FileSystemEntry entry) => entry.FileName.ToString());
 
         public static List<string> listdir(string? path = ".")
         {
@@ -1531,14 +1534,14 @@ namespace Typhon.Stdlib
         {
             if (!projectedTypes) return listdir(directory).Select(name => (name, (bool?)null));
             CheckListingPath(directory);
-            return new FileSystemEnumerable<(string, bool?)>(directory, static (ref FileSystemEntry entry) =>
+            return ProjectDirectory(directory, static (ref FileSystemEntry entry) =>
             {
                 // Windows reparse records can describe a link even if its target no
                 // longer exists. Let Directory.Exists resolve those at the call site.
                 bool? isDirectory = OperatingSystem.IsWindows() && (entry.Attributes & FileAttributes.ReparsePoint) != 0
                     ? null : entry.IsDirectory;
                 return (entry.FileName.ToString(), isDirectory);
-            }, DirectoryListingOptions);
+            });
         }
 
         static IEnumerable<(string, List<string>, List<string>)> Walk(string top, bool topdown, object? onerror, object? followlinks,

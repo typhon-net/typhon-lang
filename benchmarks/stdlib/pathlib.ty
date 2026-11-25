@@ -1,0 +1,91 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+import pathlib
+
+tree_root = "pathlib-bench-tree"
+tree = pathlib.Path(tree_root)
+payload_file = pathlib.Path(tree_root, "payload.bin")
+text_file = pathlib.Path("pathlib-bench-text.txt")
+lexical_root = pathlib.Path("assets", "cache")
+variants = ["alpha.tar.gz", "café.txt", "data.bin", "delta.json"]
+memo = "café Δelta\nsecond line\n"
+
+
+def prepare() -> None:
+    if os.path.isdir(tree_root):
+        return
+    os.mkdir(tree_root)
+    for index in range(96):
+        suffix = ".txt" if index % 2 == 0 else ".dat"
+        with open(os.path.join(tree_root, "café-" + str(index) + suffix), "wb") as stream:
+            stream.write(b"root")
+    with open(os.path.join(tree_root, ".hidden.txt"), "wb") as stream:
+        stream.write(b"hidden")
+    for index in range(12):
+        branch = os.path.join(tree_root, "branch-" + str(index))
+        nested = os.path.join(branch, "nested")
+        os.mkdir(branch)
+        os.mkdir(nested)
+        for leaf in range(12):
+            suffix = ".txt" if leaf % 2 == 0 else ".dat"
+            with open(os.path.join(branch, "page-" + str(leaf) + suffix), "wb") as stream:
+                stream.write(b"branch")
+            with open(os.path.join(nested, "page-" + str(leaf) + suffix), "wb") as stream:
+                stream.write(b"nested")
+    with open(os.path.join(tree_root, "payload.bin"), "wb") as stream:
+        stream.write(b"typhon\x00\xff" * 512 + b"end")
+
+
+def verify(case: str) -> str:
+    if case == "join-inspect":
+        path = lexical_root.joinpath("build", "café.tar.gz")
+        return repr((path.as_posix(), path.name, path.stem, path.suffix, path.parts))
+    if case == "relative-rename":
+        path = (lexical_root / "build" / "café.tar.gz").relative_to("assets")
+        return repr((path.as_posix(), path.parent.as_posix(), path.with_name("résumé.bin").with_suffix(".txt").as_posix()))
+    if case == "iterdir":
+        return repr(sorted(path.name for path in tree.iterdir()))
+    if case == "glob-flat":
+        return repr(sorted(path.as_posix() for path in tree.glob("*.txt")))
+    if case == "rglob-tree":
+        return repr(sorted(path.as_posix() for path in tree.rglob("*.txt")))
+    if case == "read-bytes":
+        return payload_file.read_bytes().hex()
+    length = text_file.write_text(memo, encoding="utf-8", newline="\n")
+    return repr((length, text_file.read_text(encoding="utf-8"), text_file.read_bytes().hex()))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "join-inspect":
+        for index in range(repetitions):
+            path = lexical_root.joinpath("build", variants[index % len(variants)])
+            checksum += len(path.name) + len(path.stem) + len(path.suffix)
+    elif case == "relative-rename":
+        for index in range(repetitions):
+            path = lexical_root / "build" / variants[index % len(variants)]
+            result = path.relative_to("assets").with_name("résumé.bin").with_suffix(".txt")
+            checksum += len(result.as_posix())
+    elif case == "iterdir":
+        for _ in range(repetitions):
+            for path in tree.iterdir():
+                checksum += len(path.name)
+    elif case == "glob-flat":
+        for _ in range(repetitions):
+            for path in tree.glob("*.txt"):
+                checksum += len(path.name)
+    elif case == "rglob-tree":
+        for _ in range(repetitions):
+            for path in tree.rglob("*.txt"):
+                checksum += len(path.as_posix())
+    elif case == "read-bytes":
+        for _ in range(repetitions):
+            data = payload_file.read_bytes()
+            checksum += len(data) + data[0] + data[-1]
+    else:
+        for _ in range(repetitions):
+            checksum += text_file.write_text(memo, encoding="utf-8", newline="\n")
+            checksum += len(text_file.read_text(encoding="utf-8"))
+    return checksum

@@ -340,19 +340,49 @@ namespace Typhon.Runtime
         public string read_text(string? encoding = null, string? errors = null) { using var f = new PyFile(_p, "r", encoding, errors); return f.read(); }
         public long write_text(string data, string? encoding = null, string? errors = null, string? newline = null) { using var f = new PyFile(_p, "w", encoding, errors, newline); return f.write(data); }
         public PyFile open(string mode = "r", long buffering = -1, string? encoding = null, string? errors = null, string? newline = null) => new PyFile(_p, mode, encoding, errors, newline);
-        public IEnumerable<Path> iterdir() => System.IO.Directory.EnumerateFileSystemEntries(_p).Select(e => new Path(e));
+        public IEnumerable<Path> iterdir() =>
+            new PyIterator<Path>(Typhon.Stdlib.os_.listdir(_p).Select(name => new Path(EntryPath(_p, name))).GetEnumerator());
+
         public IEnumerable<Path> glob(string pattern) => System.IO.Directory.EnumerateFileSystemEntries(_p, pattern).Select(e => new Path(e));
-        public IEnumerable<Path> rglob(string pattern)
+
+        public IEnumerable<Path> rglob(string pattern) => new PyIterator<Path>(RecursiveMatches(pattern).GetEnumerator());
+
+        IEnumerable<Path> RecursiveMatches(string pattern)
         {
             if (!is_dir()) yield break;
-            foreach (var entry in System.IO.Directory.EnumerateFileSystemEntries(_p))
+            foreach (var match in Scan(_p)) yield return match;
+
+            IEnumerable<Path> Scan(string directory)
             {
-                if (Typhon.Stdlib.fnmatch_.fnmatch(System.IO.Path.GetFileName(entry), pattern))
-                    yield return new Path(entry);
-                var attributes = System.IO.File.GetAttributes(entry);
-                if ((attributes & (System.IO.FileAttributes.Directory | System.IO.FileAttributes.ReparsePoint)) != System.IO.FileAttributes.Directory)
-                    continue;
-                foreach (var descendant in new Path(entry).rglob(pattern)) yield return descendant;
+                foreach (var (name, descend) in RecursiveEntries(directory))
+                {
+                    bool matches = Typhon.Stdlib.fnmatch_.fnmatch(name, pattern);
+                    if (!matches && !descend) continue;
+                    string entry = EntryPath(directory, name);
+                    if (matches) yield return new Path(entry);
+                    if (descend)
+                        foreach (var child in Scan(entry)) yield return child;
+                }
+            }
+        }
+
+        static string EntryPath(string directory, string name)
+        {
+            if (directory == ".") return name;
+            // The Windows parser preserves drive-relative roots such as C:.
+            return OperatingSystem.IsWindows() ? Typhon.Stdlib.os_.path.join(directory, name) : System.IO.Path.Join(directory, name);
+        }
+
+        static (string Name, bool Descend)[] RecursiveEntries(string directory)
+        {
+            try
+            {
+                return Typhon.Stdlib.os_.ProjectDirectory(directory, static (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                    (entry.FileName.ToString(), entry.IsDirectory && (entry.Attributes & System.IO.FileAttributes.ReparsePoint) == 0)).ToArray();
+            }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+            {
+                return Array.Empty<(string, bool)>();
             }
         }
 

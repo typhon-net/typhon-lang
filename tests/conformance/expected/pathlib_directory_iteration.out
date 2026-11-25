@@ -1,0 +1,8 @@
+children ['.hidden.txt', 'a.txt', 'branch', 'raw.bin']
+children exhausted True
+recursive ['.hidden.txt', 'a.txt', 'branch/b.txt', 'branch/nested/c.txt']
+recursive exhausted True
+missing recursive True
+missing iterdir True
+relative children ['.hidden.txt', 'a.txt', 'branch', 'raw.bin']
+relative recursion ['.hidden.txt', 'a.txt', 'branch/b.txt', 'branch/nested/c.txt']

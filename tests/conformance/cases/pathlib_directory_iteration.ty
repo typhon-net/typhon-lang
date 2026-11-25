@@ -1,0 +1,43 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as location:
+    root = Path(location)
+    os.mkdir(str(root / "branch"))
+    os.mkdir(str(root / "branch" / "nested"))
+    for name in ("a.txt", ".hidden.txt", "raw.bin", "branch/b.txt", "branch/nested/c.txt"):
+        with open(str(root / name), "wb") as stream:
+            stream.write(b"file")
+
+    children = root.iterdir()
+    print("children", sorted(path.name for path in children))
+    print("children exhausted", list(children) == [])
+    matches = root.rglob("*.txt")
+    print("recursive", sorted(path.relative_to(root).as_posix() for path in matches))
+    print("recursive exhausted", list(matches) == [])
+    print("missing recursive", list((root / "missing").rglob("*")) == [])
+    try:
+        (root / "missing").iterdir()
+    except FileNotFoundError:
+        print("missing iterdir", True)
+
+    cwd = os.getcwd()
+    try:
+        os.chdir(location)
+        print("relative children", sorted(path.as_posix() for path in Path(".").iterdir()))
+        print("relative recursion", sorted(path.as_posix() for path in Path(".").rglob("*.txt")))
+    finally:
+        os.chdir(cwd)
+
+    # Directory symlink creation on Windows can require privileges unavailable in CI.
+    if os.name == "posix":
+        alias = root / "alias"
+        os.symlink(str(root / "branch"), str(alias))
+        paths = sorted(path.relative_to(root).as_posix() for path in root.rglob("*"))
+        assert "alias" in paths
+        assert all(not path.startswith("alias/") for path in paths)
+        assert sorted(path.relative_to(alias).as_posix() for path in alias.rglob("*.txt")) == ["b.txt", "nested/c.txt"]
