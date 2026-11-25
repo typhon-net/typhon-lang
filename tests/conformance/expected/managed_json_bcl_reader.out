@@ -1,0 +1,11 @@
+{'\U0001f9e1': 'NaN', '\ud800': [nan, 'Infinity', inf, '-Infinity', -inf, '\ufffd', '\udc00']}
+'x\ud800\t\udc00'
+72 0
+Illegal trailing comma before end of array 4 1 5
+Illegal trailing comma before end of object 6 1 7
+Expecting ',' delimiter 11 2 6
+Invalid \uXXXX escape 8 1 9
+Extra data 1 1 2
+Extra data 8 1 9
+Expecting ',' delimiter 5 1 6
+Expecting value 0 1 1

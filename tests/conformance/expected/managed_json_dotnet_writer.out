@@ -1,0 +1,9 @@
+'{"emoji\\ud83d\\ude00":"a\\n\\t\\\\\\"\\u2028\\ufeff","\\ud800":"\\udc00","nested":[{},[]]}'
+'{\n. "emoji\U0001f600"="a\\n\\t\\\\\\"\u2028\ufeff";\n. "\ud800"="\udc00";\n. "nested"=[\n. . {};\n. . []\n. ]\n}'
+True
+{"null": 3, "false": 4, "1.25": 5}
+key type error
+[[1, 2], [1, 2]]
+True
+Circular reference detected
+{"done": true}

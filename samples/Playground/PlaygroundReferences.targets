@@ -15,6 +15,7 @@
     <PlaygroundFrameworkReference Include="System.Runtime.Numerics;System.Text.RegularExpressions;System.Collections.Concurrent;System.Collections.Immutable;System.Collections.NonGeneric;System.Collections.Specialized" />
     <PlaygroundFrameworkReference Include="System.Memory;System.Threading;System.Threading.Thread;System.Threading.ThreadPool;System.Runtime.InteropServices" />
     <PlaygroundFrameworkReference Include="System.Text.Encoding.Extensions;System.Text.Encoding.CodePages;System.Security.Cryptography;System.Diagnostics.StackTrace" />
+    <PlaygroundFrameworkReference Include="System.Text.Json;System.Text.Encodings.Web" />
     <PlaygroundFrameworkReference Include="System.IO.FileSystem.DriveInfo;System.Net.NetworkInformation;System.Numerics.Vectors;System.ObjectModel" />
     <PlaygroundFrameworkReference Include="System.Diagnostics.Process;Microsoft.Win32.Primitives;System.ComponentModel.Primitives" />
     <PlaygroundFrameworkReference Include="System.Xml.ReaderWriter" />

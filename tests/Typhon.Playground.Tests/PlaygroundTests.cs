@@ -237,6 +237,15 @@ public sealed class PlaygroundTests(PlaygroundFixture fixture) : IClassFixture<P
     }
 
     [Fact]
+    public async Task JsonRunsWithThePlaygroundFrameworkReferences()
+    {
+        const string program = "import json\nprint(json.dumps(json.loads('{\"values\":[1,2.5]}')))\n";
+        var ran = await RunAsync(program);
+        Assert.Equal(0, ran.ExitCode);
+        Assert.Equal("{\"values\": [1, 2.5]}\n", ran.Stdout);
+    }
+
+    [Fact]
     public void TheReferencesCoverEveryAssemblyTheRuntimeReferences()
     {
         // otherwise Roslyn reports CS0012 as soon as a program uses a runtime member with such a type in its signature

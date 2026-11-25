@@ -1,0 +1,23 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import json
+
+document = r'{"🧡": "NaN", "\ud800": [NaN, "Infinity", Infinity, "-Infinity", -Infinity, "\ufffd", "\udc00"]}'
+print(ascii(json.loads(document)))
+raw_surrogates = '"x' + chr(0xd800) + r'\t' + chr(0xdc00) + '"'
+print(ascii(json.loads(raw_surrogates)))
+
+value = json.loads("[" * 72 + "0" + "]" * 72)
+depth = 0
+while isinstance(value, list):
+    depth += 1
+    value = value[0]
+print(depth, value)
+
+for invalid in ('["🧡",]', '{"🧡":1,\r\n}', '["🧡",\n "x" false]', '["é", "\\uXX00"]',
+                "1eInfinity", "Infinity!", "[NaN ?]", "-NaN"):
+    try:
+        json.loads(invalid)
+    except json.JSONDecodeError as error:
+        print(error.msg, error.pos, error.lineno, error.colno)

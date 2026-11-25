@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import json
+
+
+empty_dict: dict[str, object] = {}
+empty_list: list[object] = []
+nested: list[object] = [empty_dict, empty_list]
+data: dict[str, object] = {"emoji😀": "a\n\t\\\"\u2028\ufeff", chr(0xd800): chr(0xdc00), "nested": nested}
+print(ascii(json.dumps(data, separators=(",", ":"))))
+print(ascii(json.dumps(data, ensure_ascii=False, indent=". ", separators=(";", "="))))
+encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+print(json.loads(encoded) == data)
+
+keys: dict[object, int] = {None: 3, False: 4, 1.25: 5, object(): 6}
+print(json.dumps(keys, skipkeys=True))
+try:
+    json.dumps(keys)
+except TypeError:
+    print("key type error")
+
+shared = [1, 2]
+print(json.dumps([shared, shared]))
+
+deep = "[" * 1200 + "0" + "]" * 1200
+print(json.dumps(json.loads(deep), separators=(",", ":")) == deep)
+
+circular: list[object] = []
+circular.append(circular)
+try:
+    json.dumps(circular)
+except ValueError as error:
+    print(str(error))
+print(json.dumps({"done": True}))
