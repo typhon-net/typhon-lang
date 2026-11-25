@@ -1,0 +1,32 @@
+f8fe2efbddffc1bdf0fffefffffffffffffffeffffffffffffffffffff7f003d0000c0bf000000000000c03f016178797a000005736576656e
+(-8, 254, -1234, 65501, -999999, 4294967294, -4294967297, 9223372036854775807, 1.25, -1.5, 0.125, True, b'a', b'xyz\x00\x00', b'seven')
+(-8, 254, -1234, 65501, -999999, 4294967294, -4294967297, 9223372036854775807, 1.25, -1.5, 0.125, True, b'a', b'xyz\x00\x00', b'seven')
+(-8, 254, -1234, 65501, -999999, 4294967294, -4294967297, 9223372036854775807, 1.25, -1.5, 0.125, True, b'a', b'xyz\x00\x00', b'seven')
+7
+f8fefb2effddfff0bdc1fffffffefffffffeffffffff7fffffffffffffff3d00bfc000003fc0000000000000016178797a000005736576656e
+(-8, 254, -1234, 65501, -999999, 4294967294, -4294967297, 9223372036854775807, 1.25, -1.5, 0.125, True, b'a', b'xyz\x00\x00', b'seven')
+(-8, 254, -1234, 65501, -999999, 4294967294, -4294967297, 9223372036854775807, 1.25, -1.5, 0.125, True, b'a', b'xyz\x00\x00', b'seven')
+(-8, 254, -1234, 65501, -999999, 4294967294, -4294967297, 9223372036854775807, 1.25, -1.5, 0.125, True, b'a', b'xyz\x00\x00', b'seven')
+7
+12 ffffffff 000000 0000
+(-5, 1027, -17)
+(18446744073709551615,)
+(18446744073709551615,)
+[(-2,), (2,)]
+offset -9 offset -9 out of range for 8-byte buffer
+offset -8 (1633837924,)
+offset -4 (1701209960,)
+offset -3 not enough data to unpack 4 bytes at offset -3
+offset -1 not enough data to unpack 4 bytes at offset -1
+offset 0 (1633837924,)
+offset 4 (1701209960,)
+offset 5 unpack_from requires a buffer of at least 9 bytes for unpacking 4 bytes at offset 5 (actual buffer size is 8)
+offset 8 unpack_from requires a buffer of at least 12 bytes for unpacking 4 bytes at offset 8 (actual buffer size is 8)
+offset 9 unpack_from requires a buffer of at least 13 bytes for unpacking 4 bytes at offset 9 (actual buffer size is 8)
+offset 9223372036854775807 unpack_from requires a buffer of at least 9223372036854775811 bytes for unpacking 4 bytes at offset 9223372036854775807 (actual buffer size is 8)
+offset -9223372036854775808 offset -9223372036854775808 out of range for 8-byte buffer
+empty -9 offset -9 out of range for 8-byte buffer
+empty -8 ()
+empty 8 ()
+empty 9 unpack_from requires a buffer of at least 9 bytes for unpacking 0 bytes at offset 9 (actual buffer size is 8)
+negative offset priority not enough data to unpack 10 bytes at offset -9

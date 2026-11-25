@@ -1,0 +1,72 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import struct
+
+
+little_record = struct.pack("<bhIqefd", -7, -1234, 2147483667, -4294967297, 1.25, -1.5, 0.125)
+big_record = struct.pack(">bhIqefd", -7, -1234, 2147483667, -4294967297, 1.25, -1.5, 0.125)
+native_record = struct.Struct("@bxIh0I")
+offset_record = struct.Struct(">Ih16x")
+offset_base = 3072
+offset_count = 64
+read_buffer = bytearray(131072)
+write_buffer = bytearray(8192)
+for record_index in range(offset_count):
+    offset_record.pack_into(read_buffer, offset_base + record_index * offset_record.size,
+                            65536 + record_index, -record_index)
+record_stream = little_record * 256
+
+
+def verify(case: str) -> str:
+    if case == "pack-endian":
+        return little_record.hex() + ":" + big_record.hex()
+    if case == "unpack-endian":
+        return repr((struct.unpack("<bhIqefd", little_record), struct.unpack(">bhIqefd", big_record)))
+    if case == "native-padded":
+        packed = native_record.pack(-5, 1027, -17)
+        return repr((native_record.size, len(packed), native_record.unpack(packed), packed[1:4].hex(), packed[-2:].hex()))
+    if case == "pack-into":
+        buffer = bytearray(b"\xff" * 30)
+        offset_record.pack_into(buffer, 4, 131073, -323)
+        return buffer.hex()
+    if case == "unpack-from":
+        return repr((offset_record.unpack_from(read_buffer, offset_base), offset_record.unpack_from(
+            read_buffer, offset_base + (offset_count - 1) * offset_record.size - len(read_buffer))))
+    return repr(list(struct.iter_unpack("<bhIqefd", little_record * 2)))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "pack-endian":
+        for index in range(repetitions):
+            little = struct.pack("<bhIqefd", -7, -1234, 2147483667 + index, -4294967297, 1.25, -1.5, 0.125)
+            big = struct.pack(">bhIqefd", -7, -1234, 2147483667 + index, -4294967297, 1.25, -1.5, 0.125)
+            checksum += len(little) + len(big) + little[3] + big[6]
+    elif case == "unpack-endian":
+        for _ in range(repetitions):
+            marker, short, unsigned, wide, half, single, double = struct.unpack("<bhIqefd", little_record)
+            checksum += marker + short + unsigned + wide + int(half + single + double)
+            marker, short, unsigned, wide, half, single, double = struct.unpack(">bhIqefd", big_record)
+            checksum += marker + short + unsigned + wide + int(half + single + double)
+    elif case == "native-padded":
+        for index in range(repetitions):
+            packed = native_record.pack(-5, 1027 + index, -17)
+            checksum += len(packed) + packed[0] + packed[3]
+    elif case == "pack-into":
+        for index in range(repetitions):
+            offset = offset_base + (index % offset_count) * offset_record.size
+            offset_record.pack_into(write_buffer, offset, 65536 + index, -(index % 1024))
+            checksum += write_buffer[offset + 3] + write_buffer[offset + 5] + write_buffer[offset + 21]
+    elif case == "unpack-from":
+        for index in range(repetitions):
+            offset = offset_base + (index % offset_count) * offset_record.size
+            if index % 2 == 1:
+                offset -= len(read_buffer)
+            word, short = struct.unpack_from(">Ih16x", read_buffer, offset)
+            checksum += word - short
+    else:
+        for _ in range(repetitions):
+            for values in struct.iter_unpack("<bhIqefd", record_stream):
+                checksum += len(values)
+    return checksum

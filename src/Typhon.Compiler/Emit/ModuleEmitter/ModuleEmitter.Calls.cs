@@ -1113,6 +1113,16 @@ namespace Typhon.Compiler.Emit
                 (InferType(c.Args[0].Value) == "dynamic" || IsDynamicallyDispatched(c.Args[0].Value) ||
                  scv.Id == "len" && InferType(c.Args[0].Value) is null or "object" or "object?"))
                 return $"{EmitName(scv)}((object){Paren(EmitExpr(c.Args[0].Value))})";
+            if (!_m.IsGdScript && c.Func is NameExpr { Id: "range" } rangeBuiltin &&
+                BuiltinTypeValue(rangeBuiltin) != null && c.Args.Any(argument => argument.Star) &&
+                c.Args.All(argument => argument.Name == null && !argument.DoubleStar))
+            {
+                string method = _big ? "__range_big" : "__range_small";
+                string rangeType = _big ? BigRangeType : "global::Typhon.Runtime.PyRange";
+                string bound = $"new global::Typhon.Runtime.PyBoundMethod(typeof(global::Typhon.Runtime.Builtins), {CsString(method)})";
+                string invocation = InvokePythonValue(bound, c.Args);
+                return c == _statementCall ? invocation : $"(({rangeType}){invocation})";
+            }
             if (_big && c.Func is NameExpr { Id: "range" } && !IsShadowed("range") &&
                 c.Args.Count is >= 1 and <= 3 && c.Args.All(argument => argument.Name == null && !argument.Star && !argument.DoubleStar))
                 return $"{Rt("__range_big")}({string.Join(", ", c.Args.Select(argument => $"(object?){Paren(EmitValue(argument.Value))}"))})";

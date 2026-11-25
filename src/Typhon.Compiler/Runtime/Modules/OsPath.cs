@@ -627,6 +627,12 @@ namespace Typhon.Stdlib
             }
             public static string realpath(string p, object? strict = null) => Win ? NtPath.realpath(p, Builtins.truthy(strict) && strict != ALLOW_MISSING) : PosixPath.realpath(p, Builtins.truthy(strict) && strict != ALLOW_MISSING);
             public static string realpath(string p, bool strict) => Win ? NtPath.realpath(p, strict) : PosixPath.realpath(p, strict);
+            public static PyBytes realpath(PyBytes p, object? strict = null) => os_.fsencode(realpath(os_.fsdecode(p), strict));
+            public static dynamic realpath(object p, object? strict = null)
+            {
+                object value = os_.fspath(p);
+                return value is PyBytes bytes ? realpath(bytes, strict) : realpath((string)value, strict);
+            }
             /// <summary>relpath(path, start=os.curdir): path relative to start, from their normalized absolute forms.</summary>
             public static string relpath(string p, string? start = null) => Win ? NtPath.relpath(p, start) : PosixPath.relpath(p, start);
             public static string commonpath(IEnumerable<string> paths) => Win ? NtPath.commonpath(paths.ToList()) : PosixPath.commonpath(paths.ToList());
@@ -658,14 +664,20 @@ namespace Typhon.Stdlib
 
             public static bool exists(string p) => p.Length > 0 && (File.Exists(p) || Directory.Exists(p));
             public static bool exists(long fd) { try { fstat(fd); return true; } catch (IOException) { return false; } }
+            public static bool exists(object p) => p is int or long ? exists((long)Builtins.__index_value(p)) : exists(os_.__path(p));
             /// <summary>lexists(path): exists, or a broken symbolic link.</summary>
             public static bool lexists(string p) => p.Length > 0 && LExists(p);
             public static bool lexists(PyBytes p) => lexists(os_.fsdecode(p));
+            public static bool lexists(object p) => lexists(os_.__path(p));
             public static bool isfile(string p) => File.Exists(p);
+            public static bool isfile(object p) => isfile(os_.__path(p));
             public static bool isdir(string p) => Directory.Exists(p);
             public static bool isdir(PyBytes p) => isdir(os_.fsdecode(p));
+            public static bool isdir(object p) => isdir(os_.__path(p));
             public static bool islink(string p) => IsLink(p);
+            public static bool islink(object p) => islink(os_.__path(p));
             public static bool isjunction(string p) => false;
+            public static bool isjunction(object p) => Win && isjunction(os_.__path(p));
             public static bool isdevdrive(string p) => false;
             public static bool isreserved(string p) => false;
             /// <summary>ismount(path): is the path a mount point (a different device than its parent, or the root)?</summary>
@@ -685,6 +697,7 @@ namespace Typhon.Stdlib
                 if (s1.__identity != null) return abspath(p) == "/";
                 return s1.st_dev != s2.st_dev || s1.st_ino == s2.st_ino;
             }
+            public static bool ismount(object p) => ismount(os_.__path(p));
             public static long getsize(string p) => os_.stat(p).st_size;
             public static double getmtime(string p) => os_.stat(p).st_mtime;
             public static double getatime(string p) => os_.stat(p).st_atime;

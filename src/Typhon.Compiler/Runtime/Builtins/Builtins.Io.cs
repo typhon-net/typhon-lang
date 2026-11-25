@@ -78,8 +78,14 @@ namespace Typhon.Runtime
 
         public static PyFile open(string path, string mode = "r", long buffering = -1, string? encoding = null, string? errors = null, string? newline = null) =>
             new PyFile(path, mode, encoding, errors, newline);
+        public static PyFile open(object path, string mode = "r", long buffering = -1, string? encoding = null, string? errors = null, string? newline = null) =>
+            path is long or int ? (PyFile)Typhon.Stdlib.io.open(path, mode, buffering, encoding, errors, newline)
+                : open(Typhon.Stdlib.os_.__path(path), mode, buffering, encoding, errors, newline);
+
         /// <summary>open(path, "rb"/"wb"/...): a binary file (the compiler picks it for a literal mode with 'b').</summary>
         public static PyBinaryFile open_binary(string path, string mode = "rb") => new PyBinaryFile(path, mode);
+        public static PyBinaryFile open_binary(object path, string mode = "rb") =>
+            path is long or int ? (PyBinaryFile)Typhon.Stdlib.io.open(path, mode) : open_binary(Typhon.Stdlib.os_.__path(path), mode);
 
         public static dynamic open_dynamic(object path, string mode = "r", long buffering = -1,
             string? encoding = null, string? errors = null, string? newline = null)

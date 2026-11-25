@@ -1,0 +1,48 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import struct
+import sys
+
+
+little = struct.Struct("<bBhHiIqQefd?c5s6p")
+big = struct.Struct(">bBhHiIqQefd?c5s6p")
+for record in [little, big]:
+    packed = record.pack(-8, 254, -1234, 65501, -999999, 4294967294,
+                         -4294967297, 9223372036854775807, 1.25, -1.5, 0.125,
+                         True, b"a", b"xyz", b"seven!!")
+    buffer = bytearray(b"head" + packed + b"tail")
+    print(packed.hex())
+    print(record.unpack(bytearray(packed)))
+    print(record.unpack_from(buffer, 4))
+    print(record.unpack_from(memoryview(buffer), -(record.size + 4)))
+    buffer[4] = 7
+    print(record.unpack_from(buffer, 4)[0])
+
+native = struct.Struct("@bxIh0I")
+buffer = bytearray(b"\xff" * (native.size + 4))
+native.pack_into(buffer, -native.size, -5, 1027, -17)
+print(native.size, buffer[:4].hex(), buffer[5:8].hex(), buffer[-2:].hex())
+print(native.unpack_from(buffer, -native.size))
+unsigned = struct.Struct(">Q")
+print(unsigned.unpack_from(bytearray(b"\xff" * 8)))
+print(unsigned.unpack(b"\xff" * 8))
+print(list(struct.iter_unpack(">h", bytearray(b"\xff\xfe\x00\x02"))))
+
+data = bytearray(b"abcdefgh")
+for offset in [-9, -8, -4, -3, -1, 0, 4, 5, 8, 9, sys.maxsize, -sys.maxsize - 1]:
+    try:
+        print("offset", offset, struct.unpack_from(">I", data, offset))
+    except struct.error as exc:
+        print("offset", offset, str(exc))
+
+for offset in [-9, -8, 8, 9]:
+    try:
+        print("empty", offset, struct.unpack_from("", data, offset))
+    except struct.error as exc:
+        print("empty", offset, str(exc))
+
+try:
+    struct.unpack_from("10x", data, -9)
+except struct.error as exc:
+    print("negative offset priority", str(exc))

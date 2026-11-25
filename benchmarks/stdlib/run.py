@@ -35,6 +35,8 @@ CASES = {
                   "dispatch": 8192, "cached-property": 32768, "cmp-sort": 256},
     "pathlib": {"join-inspect": 8192, "relative-rename": 8192, "iterdir": 96,
                 "glob-flat": 96, "rglob-tree": 32, "read-bytes": 512, "write-read-text": 128},
+    "struct": {"pack-endian": 8192, "unpack-endian": 8192, "native-padded": 8192,
+               "pack-into": 16384, "unpack-from": 4096, "iter-unpack": 64},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 PREPARE_MODULES = {"io", "os", "pathlib"}

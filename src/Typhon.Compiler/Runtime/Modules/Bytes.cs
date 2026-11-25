@@ -784,10 +784,12 @@ namespace Typhon.Runtime
 namespace Typhon.Stdlib
 {
     using System;
+    using System.Buffers.Binary;
     using System.Collections.Generic;
     using System.Globalization;
     using System.Linq;
     using System.Numerics;
+    using System.Runtime.InteropServices;
     using Typhon.Runtime;
 
     /// <summary>hashlib: md5, sha1, sha256, sha384, sha512 (on .NET's implementations).</summary>
@@ -882,18 +884,29 @@ namespace Typhon.Stdlib
                 for (int k = 0; k < packed.Length; k++) buffer[offset + k] = packed[k];
             }
 
+            // These synchronous reads do not retain the bytearray's storage or invoke Python code.
+            static ReadOnlySpan<byte> ReadBuffer(object buffer) => buffer is PyByteArray array
+                ? CollectionsMarshal.AsSpan(array.Buffer)
+                : ByteOps.From(buffer);
+
             public PyTuple<object?> unpack(object buffer)
             {
-                var data = ByteOps.From(buffer);
+                var data = ReadBuffer(buffer);
                 if (data.Length != size) throw new error($"unpack requires a buffer of {size} bytes");
                 return Read(data, 0);
             }
 
             public PyTuple<object?> unpack_from(object buffer, long offset = 0)
             {
-                var data = ByteOps.From(buffer);
-                if (offset < 0) offset += data.Length;
-                if (data.Length - offset < size) throw new error($"unpack_from requires a buffer of at least {size + offset} bytes");
+                var data = ReadBuffer(buffer);
+                if (offset < 0)
+                {
+                    if (offset > -size) throw new error($"not enough data to unpack {size} bytes at offset {offset}");
+                    if (offset < -data.Length) throw new error($"offset {offset} out of range for {data.Length}-byte buffer");
+                    offset += data.Length;
+                }
+                if (data.Length - offset < size)
+                    throw new error($"unpack_from requires a buffer of at least {(ulong)offset + (ulong)size} bytes for unpacking {size} bytes at offset {offset} (actual buffer size is {data.Length})");
                 return Read(data, (int)offset);
             }
 
@@ -904,27 +917,33 @@ namespace Typhon.Stdlib
                 for (int off = 0; off < data.Length; off += (int)size) yield return Read(data, off);
             }
 
-            PyTuple<object?> Read(byte[] data, int at)
+            PyTuple<object?> Read(ReadOnlySpan<byte> data, int at)
             {
                 var r = new object?[_items.Count];
                 for (int k = 0; k < r.Length; k++) r[k] = ReadItem(data, at + _items[k].Offset, _items[k]);
                 return new PyTuple<object?>(r);
             }
 
-            ulong ReadUInt(byte[] d, int at, int n)
+            ulong ReadUInt(ReadOnlySpan<byte> data, int at, int size)
             {
-                ulong v = 0;
-                for (int k = 0; k < n; k++) v |= (ulong)d[at + (_little ? k : n - 1 - k)] << (8 * k);
-                return v;
+                var field = data[at..];
+                return size switch
+                {
+                    1 => field[0],
+                    2 => _little ? BinaryPrimitives.ReadUInt16LittleEndian(field) : BinaryPrimitives.ReadUInt16BigEndian(field),
+                    4 => _little ? BinaryPrimitives.ReadUInt32LittleEndian(field) : BinaryPrimitives.ReadUInt32BigEndian(field),
+                    8 => _little ? BinaryPrimitives.ReadUInt64LittleEndian(field) : BinaryPrimitives.ReadUInt64BigEndian(field),
+                    _ => throw new InvalidOperationException(),
+                };
             }
 
-            object? ReadItem(byte[] d, int at, Item it)
+            object? ReadItem(ReadOnlySpan<byte> d, int at, Item it)
             {
                 switch (it.Code)
                 {
                     case 'c': return new PyBytes(new[] { d[at] });
-                    case 's': return new PyBytes(d[at..(at + it.Size)]);
-                    case 'p': { int n = Math.Min(d[at], it.Size - 1); return new PyBytes(d[(at + 1)..(at + 1 + n)]); }
+                    case 's': return new PyBytes(d.Slice(at, it.Size).ToArray());
+                    case 'p': { int n = Math.Min(d[at], it.Size - 1); return new PyBytes(d.Slice(at + 1, n).ToArray()); }
                     case '?': return d[at] != 0;
                     case 'e': return (double)BitConverter.UInt16BitsToHalf((ushort)ReadUInt(d, at, 2));
                     case 'f': return (double)BitConverter.Int32BitsToSingle((int)ReadUInt(d, at, 4));

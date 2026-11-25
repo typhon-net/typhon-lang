@@ -1,0 +1,27 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+def indices(key: slice, n: int) -> list[int]:
+    return list(range(*key.indices(n)))
+print(indices(slice(5, 1, -2), 7))
+print(indices(slice(None, None, 2), 7))
+
+class Endpoint:
+    def __init__(self, n: int):
+        self.n = n
+    def __index__(self) -> int:
+        return self.n
+
+print(list(range(*[Endpoint(4)])))
+print(list(range(*[1], *[4])))
+print(list(range(1, *iter([6, 2]))))
+
+for arguments in ([], [1, 2, 3, 4], ["x"]):
+    try:
+        range(*arguments)
+    except TypeError:
+        print("invalid range arguments")
+try:
+    range(*[0, 4, 0])
+except ValueError:
+    print("zero stride")

@@ -1,0 +1,12 @@
+b'abc'
+True True True True
+b'abc'
+False
+b'\xff' b'\xff'
+invalid path type
+str bytes
+3000000000
+False True False
+6
+fspath
+False

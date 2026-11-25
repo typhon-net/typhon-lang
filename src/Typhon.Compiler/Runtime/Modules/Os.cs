@@ -408,15 +408,11 @@ namespace Typhon.Stdlib
         }
 
         /// <summary>A path argument as a str: a str, a bytes path (UTF-8), an os.PathLike, pathlib.Path.</summary>
-        internal static string __path(object? p) => p switch
+        internal static string __path(object? p)
         {
-            string s => s,
-            PyBytes b => Encoding.UTF8.GetString(b.Data),
-            PathLike pl => pl.__fspath__(),
-            Typhon.Runtime.Path tp => (string)tp,
-            null => throw new InvalidCastException("expected str, bytes or os.PathLike object, not NoneType"),
-            _ => (string)((dynamic)p).__fspath__(),
-        };
+            object path = fspath(p);
+            return path is PyBytes bytes ? fsdecode(bytes) : (string)path;
+        }
 
         /// <summary>fspath(path): a str or bytes path unchanged; an os.PathLike's __fspath__().</summary>
         public static string fspath(string path) => path;
@@ -435,7 +431,11 @@ namespace Typhon.Stdlib
         /// <summary>fsencode / fsdecode: file names as bytes (UTF-8, the file-system encoding) and back.</summary>
         public static PyBytes fsencode(string filename) => new PyBytes(Encoding.UTF8.GetBytes(filename));
         public static PyBytes fsencode(PyBytes filename) => filename;
-        public static PyBytes fsencode(object filename) => filename is PyBytes b ? b : fsencode(__path(filename));
+        public static PyBytes fsencode(object filename)
+        {
+            object path = fspath(filename);
+            return path is PyBytes bytes ? bytes : fsencode((string)path);
+        }
         public static string fsdecode(string filename) => filename;
         public static string fsdecode(PyBytes filename) => Encoding.UTF8.GetString(filename.Data);
         public static string fsdecode(object filename) => __path(filename);
@@ -659,6 +659,7 @@ namespace Typhon.Stdlib
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, path); }
         }
         public static void mkdir(PyBytes path, long mode = 0x1ff, object? dir_fd = null) => mkdir(fsdecode(path), mode, dir_fd);
+        public static void mkdir(object path, long mode = 0x1ff, object? dir_fd = null) => mkdir(__path(path), mode, dir_fd);
 
         public static void makedirs(string name, long mode = 0x1ff, bool exist_ok = false)
         {
@@ -680,6 +681,7 @@ namespace Typhon.Stdlib
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, path); }
         }
         public static void rmdir(PyBytes path, object? dir_fd = null) => rmdir(fsdecode(path), dir_fd);
+        public static void rmdir(object path, object? dir_fd = null) => rmdir(__path(path), dir_fd);
 
         /// <summary>removedirs(name): removes the directory, then each empty parent.</summary>
         public static void removedirs(string name)
@@ -705,12 +707,15 @@ namespace Typhon.Stdlib
         public static void remove(PyBytes path, object? dir_fd = null) => remove(fsdecode(path), dir_fd);
         public static void unlink(string path, object? dir_fd = null) => remove(path);
         public static void unlink(PyBytes path, object? dir_fd = null) => unlink(fsdecode(path), dir_fd);
+        public static void unlink(object path, object? dir_fd = null) => unlink(__path(path), dir_fd);
 
         /// <summary>rename(src, dst): on POSIX an existing file dst is replaced; on Windows that is FileExistsError.</summary>
         public static void rename(string src, string dst) => Move(src, dst, replace: !Win);
         public static void rename(PyBytes src, PyBytes dst) => rename(fsdecode(src), fsdecode(dst));
+        public static void rename(object src, object dst) => rename(__path(src), __path(dst));
         /// <summary>replace(src, dst): rename that replaces an existing file dst on every platform.</summary>
         public static void replace(string src, string dst) => Move(src, dst, replace: true);
+        public static void replace(object src, object dst) => replace(__path(src), __path(dst));
         public static void renames(string old, string @new)
         {
             var (head, _) = path.split(@new);
@@ -760,6 +765,12 @@ namespace Typhon.Stdlib
         public static void chmod(PyBytes path, long mode, object? dir_fd = null, bool follow_symlinks = true) =>
             chmod(fsdecode(path), mode, dir_fd, follow_symlinks);
 
+        public static void chmod(object path, long mode, object? dir_fd = null, bool follow_symlinks = true)
+        {
+            if (path is int or long && dir_fd == null && follow_symlinks) chmod((long)Builtins.__index_value(path), mode);
+            else chmod(__path(path), mode, dir_fd, follow_symlinks);
+        }
+
         public static void chmod(long fd, long mode)
         {
             var entry = Fd(fd);
@@ -791,6 +802,7 @@ namespace Typhon.Stdlib
 
         /// <summary>chflags / lchflags: BSD file flags, which neither Linux nor Windows has (AttributeError, as CPython there).</summary>
         public static void chflags(string path, long flags, bool follow_symlinks = true) => throw new MissingMemberException("module 'os' has no attribute 'chflags'");
+        public static void chflags(object path, long flags, bool follow_symlinks = true) => chflags(__path(path), flags, follow_symlinks);
         public static void lchflags(string path, long flags) => throw new MissingMemberException("module 'os' has no attribute 'lchflags'");
 
         /// <summary>makedev / major / minor: device numbers (glibc's encoding).</summary>
@@ -842,6 +854,13 @@ namespace Typhon.Stdlib
             return target;
         }
 
+        public static PyBytes readlink(PyBytes path, object? dir_fd = null) => fsencode(readlink(fsdecode(path), dir_fd));
+        public static dynamic readlink(object path, object? dir_fd = null)
+        {
+            object value = fspath(path);
+            return value is PyBytes bytes ? readlink(bytes, dir_fd) : readlink((string)value, dir_fd);
+        }
+
         /// <summary>symlink(src, dst): makes dst a symbolic link to src (target_is_directory matters on Windows).</summary>
         public static void symlink(string src, string dst, bool target_is_directory = false, object? dir_fd = null)
         {
@@ -855,6 +874,9 @@ namespace Typhon.Stdlib
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, src, dst); }
         }
 
+        public static void symlink(object src, object dst, bool target_is_directory = false, object? dir_fd = null) =>
+            symlink(__path(src), __path(dst), target_is_directory, dir_fd);
+
         /// <summary>link(src, dst): makes dst a hard link to the file src.</summary>
         public static void link(string src, string dst, object? src_dir_fd = null, object? dst_dir_fd = null, bool follow_symlinks = true)
         {
@@ -865,6 +887,9 @@ namespace Typhon.Stdlib
             if (err < 0) throw new IOException("[Errno 38] Function not implemented", 38);
             throw Win ? new IOException($"[WinError {err}] {new System.ComponentModel.Win32Exception(err).Message}: {Builtins.repr(src)} -> {Builtins.repr(dst)}", err) : OsErrors.Errno(err, src, dst);
         }
+
+        public static void link(object src, object dst, object? src_dir_fd = null, object? dst_dir_fd = null, bool follow_symlinks = true) =>
+            link(__path(src), __path(dst), src_dir_fd, dst_dir_fd, follow_symlinks);
 
         /// <summary>utime(path, times=None, *, ns=None): sets the access and modification times (now, (atime, mtime) seconds, or nanoseconds).</summary>
         public static void utime(string path, object? times = null, object? ns = null, object? dir_fd = null, bool follow_symlinks = true)
@@ -883,6 +908,9 @@ namespace Typhon.Stdlib
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, path); }
         }
+        public static void utime(object path, object? times = null, object? ns = null, object? dir_fd = null, bool follow_symlinks = true) =>
+            utime(__path(path), times, ns, dir_fd, follow_symlinks);
+
         static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         static DateTime FromSeconds(double s) => Epoch.AddTicks((long)Math.Round(s * TimeSpan.TicksPerSecond));
         static DateTime FromNs(long ns) => Epoch.AddTicks(ns / 100);
@@ -1173,6 +1201,7 @@ namespace Typhon.Stdlib
             catch { stream.Dispose(); throw; }
         }
         public static long open(PyBytes path, long flags, long mode = 0x1ff, object? dir_fd = null) => open(fsdecode(path), flags, mode, dir_fd);
+        public static long open(object path, long flags, long mode = 0x1ff, object? dir_fd = null) => open(__path(path), flags, mode, dir_fd);
 
         static FileStream Create(string path, FileMode fm, FileAccess access, long mode, bool deleteOnClose)
         {

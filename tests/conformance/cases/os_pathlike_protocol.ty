@@ -1,0 +1,78 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+from tempfile import TemporaryDirectory
+
+class TextPath:
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+    def __fspath__(self) -> str:
+        return self.value
+
+class InheritedPath(TextPath):
+    pass
+
+class BytesPath:
+    def __init__(self, value: bytes) -> None:
+        self.value = value
+
+    def __fspath__(self) -> bytes:
+        return self.value
+
+class InvalidPath:
+    def __fspath__(self) -> int:
+        return 42
+
+def exists_boxed(value: object) -> bool:
+    return os.path.exists(value)
+
+def chmod_boxed(value: object) -> None:
+    os.chmod(value, 0o600)
+
+with TemporaryDirectory() as temporary:
+    root_name = os.path.join(temporary, "os-pathlike")
+    root = TextPath(root_name)
+    os.mkdir(root)
+    path = InheritedPath(os.path.join(root_name, "a"))
+    alias = BytesPath(os.fsencode(os.path.join(root_name, "b")))
+    target = TextPath(os.path.join(root_name, "c"))
+
+    with open(path, "wb") as stream:
+        stream.write(b"abc")
+    with open(path, "rb") as stream:
+        print(stream.read())
+    fd = os.open(path, os.O_RDONLY)
+    print(os.path.exists(root), os.path.isdir(root), os.path.isfile(path), exists_boxed(fd))
+    if os.name == "posix":
+        chmod_boxed(fd)
+    with open(fd, "rb") as stream:
+        print(stream.read())
+    print(exists_boxed(fd))
+
+    print(os.fspath(BytesPath(b"\xff")), os.fsencode(BytesPath(b"\xff")))
+    try:
+        os.path.exists(InvalidPath())
+    except TypeError:
+        print("invalid path type")
+    print(type(os.path.realpath(path)).__name__, type(os.path.realpath(alias)).__name__)
+    os.utime(path, ns=(2000000000, 3000000000))
+    print(os.stat(path).st_mtime_ns)
+    os.rename(path, alias)
+    os.replace(alias, target)
+    print(os.path.lexists(alias), os.path.isfile(target), os.path.ismount(root))
+
+    if os.name == "posix":
+        link = BytesPath(os.fsencode(os.path.join(root_name, "link")))
+        os.symlink(TextPath("c"), link)
+        assert os.path.islink(link) and os.readlink(link) == b"c"
+        os.unlink(link)
+
+    with open(target, "w", encoding="utf-8") as stream:
+        print(stream.write("fspath"))
+    with open(target, "r", encoding="utf-8") as stream:
+        print(stream.read())
+    os.unlink(target)
+    os.rmdir(root)
+    print(os.path.exists(root))
