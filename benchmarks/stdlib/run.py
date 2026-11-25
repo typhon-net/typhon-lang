@@ -27,6 +27,9 @@ CASES = {
                     "counter-top": 1024, "defaultdict-group": 12288, "ordereddict-lru": 8192,
                     "namedtuple-record": 32768},
     "os": {"listdir": 96, "scandir-full": 64, "scandir-first": 256, "walk-tree": 32},
+    "itertools": {"count-slice": 512, "chain-filter-batch": 128, "take-drop": 256,
+                  "compress-pairwise": 128, "groupby-prefix": 96, "product-prefix": 48,
+                  "tee-lockstep": 64, "tee-skew": 64},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 PREPARE_MODULES = {"io", "os"}

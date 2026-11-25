@@ -1,0 +1,29 @@
+constructed []
+left 0 [0]
+right 0 [0]
+left rest [1, 2, 3]
+right rest [1, 2, 3]
+branches exhausted [] []
+no branches () []
+failing source was not read at construction
+value 5
+failure source error
+zero () []
+constructed ['iter', 'iter']
+value 10
+value 10
+error recoverable
+value 12
+value 12
+ended
+events ['iter', 'iter', '0', '1', '2', '3']
+first 1
+remaining [2, 3] [1, 2, 3]
+prefix 0
+nested identity False
+nested branches [1, 2, 3, 4] [1, 2, 3, 4] [1, 2, 3, 4] [0, 1, 2, 3, 4]
+string [['A', '😀'], ['A', '😀']]
+zero invalid iterable ()
+negative n cannot be negative
+reentry cannot re-enter the tee iterator
+reentrant value 21 21

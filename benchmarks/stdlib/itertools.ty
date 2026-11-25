@@ -1,0 +1,101 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import itertools
+from typing import Iterator
+
+numbers = list(range(512))
+pages = [list(range(start, start + 24)) for start in range(0, 512, 24)]
+selectors = [value % 5 != 0 for value in numbers]
+runs = [value // 6 for value in numbers]
+pool = list(range(16))
+
+
+def discard_even(value: int) -> bool:
+    return value % 2 == 0
+
+
+def below_128(value: int) -> bool:
+    return value < 128
+
+
+def below_384(value: int) -> bool:
+    return value < 384
+
+
+def items(count: int) -> Iterator[int]:
+    for value in range(count):
+        yield value
+
+
+def tee_pairs(size: int, first: int, second: int) -> list[list[object]]:
+    left_branch, right_branch = itertools.tee(items(size), 2)
+    left = iter(left_branch)
+    right = iter(right_branch)
+    return [list(itertools.islice(left, first)), list(itertools.islice(right, second))]
+
+
+def verify(case: str) -> str:
+    if case == "count-slice":
+        return repr(list(itertools.islice(itertools.count(7, 3), 2, 21, 3)))
+    if case == "chain-filter-batch":
+        pieces = itertools.chain.from_iterable(pages[:2])
+        return repr(list(itertools.batched(itertools.filterfalse(discard_even, pieces), 5)))
+    if case == "take-drop":
+        remaining = itertools.dropwhile(below_128, numbers)
+        return repr(list(itertools.takewhile(below_384, itertools.islice(remaining, 0, 256, 23))))
+    if case == "compress-pairwise":
+        return repr(list(itertools.pairwise(itertools.compress(numbers[:16], selectors[:16]))))
+    if case == "groupby-prefix":
+        return repr([(key, list(itertools.islice(group, 2))) for key, group in itertools.groupby(runs[:21])])
+    if case == "product-prefix":
+        return repr(list(itertools.islice(itertools.product(pool, repeat=3), 19)))
+    if case == "tee-lockstep":
+        return repr(tee_pairs(32, 8, 8))
+    return repr(tee_pairs(128, 17, 5))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "count-slice":
+        for _ in range(repetitions):
+            for value in itertools.islice(itertools.count(7, 3), 2, 513, 3):
+                checksum += value
+    elif case == "chain-filter-batch":
+        for _ in range(repetitions):
+            pieces = itertools.chain.from_iterable(pages)
+            for batch in itertools.batched(itertools.filterfalse(discard_even, pieces), 7):
+                checksum += len(batch) + batch[0]
+    elif case == "take-drop":
+        for _ in range(repetitions):
+            for value in itertools.takewhile(below_384, itertools.dropwhile(below_128, numbers)):
+                checksum += value
+    elif case == "compress-pairwise":
+        for _ in range(repetitions):
+            for previous, current in itertools.pairwise(itertools.compress(numbers, selectors)):
+                checksum += current - previous
+    elif case == "groupby-prefix":
+        for _ in range(repetitions):
+            for key, group in itertools.groupby(runs):
+                checksum += key + sum(itertools.islice(group, 2))
+    elif case == "product-prefix":
+        for _ in range(repetitions):
+            for x, y, z in itertools.islice(itertools.product(pool, repeat=3), 32):
+                checksum += x + y + z
+    elif case == "tee-lockstep":
+        for _ in range(repetitions):
+            left_branch, right_branch = itertools.tee(items(512), 2)
+            left = iter(left_branch)
+            right = iter(right_branch)
+            for _ in range(512):
+                checksum += next(left) + next(right)
+    else:
+        for _ in range(repetitions):
+            left_branch, right_branch = itertools.tee(items(2048), 2)
+            left = iter(left_branch)
+            right = iter(right_branch)
+            for _ in range(128):
+                checksum += next(left)
+            for _ in range(16):
+                checksum += next(right)
+    return checksum

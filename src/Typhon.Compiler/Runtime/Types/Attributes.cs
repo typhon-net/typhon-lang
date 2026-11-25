@@ -511,6 +511,25 @@ namespace Typhon.Runtime
             return default;
         }
 
+        internal static bool TryFileSystemPath(object value, out object? path)
+        {
+            const string name = "__fspath__";
+            object? method;
+            Type type = value.GetType();
+            var source = LookupSourceSpecialMethod(value, name);
+            if (source.Owner != null) method = source.Value;
+            else if (value is PyLocalClassInstance local && local.PythonType.TryLookup(name, out var member))
+                method = PyMetaclasses.Bind(member, value, local.PythonType);
+            else if (!type.IsDefined(typeof(PySourceAttribute), false) && ReadableInstanceMethod(type, name) != null)
+                method = new PyBoundMethod(value, name, includeNonPublic: true);
+            else { path = null; return false; }
+
+            path = __invoke(method, []);
+            if (path is not (string or PyBytes))
+                throw new InvalidCastException($"expected {PyTypeName(__type_of(value))}.{name}() to return str or bytes, not {PyTypeName(__type_of(path))}");
+            return true;
+        }
+
         [ThreadStatic] internal static bool RunningFinalizer;
 
         public static void __finalize_instance(object instance, Type owner)

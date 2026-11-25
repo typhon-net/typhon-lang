@@ -403,6 +403,30 @@ namespace Typhon.Runtime
         int IComparable.CompareTo(object? o) => CompareTo(o as CmpKey<T>);
     }
 
+    internal static partial class Builtins
+    {
+        internal static DelegatedIterator IterateForTee(object? iterable, out IDisposable? owned)
+        {
+            var method = LookupSourceSpecialMethod(iterable, "__iter__");
+            if (method.Owner != null)
+            {
+                object? iterator = __invoke(method.Value, []);
+                if (iterator is not IEnumerator && !TryGetAttr(iterator, "__next__", out _, allowFallback: false))
+                    throw new InvalidCastException($"iter() returned non-iterator of type '{PyTypeName(__type_of(iterator))}'");
+                iterable = iterator;
+            }
+            // The synthesized __iter__ wraps CLR cursors in a Python iterator with no-op Dispose.
+            // Keep the original cursor for native iterables that need no Python projection.
+            var cursor = method.Owner == null && iterable is IEnumerable native &&
+                iterable is not (string or IDictionary or IList) &&
+                !TryGetAttr(iterable, "__next__", out _, allowFallback: false)
+                ? new DelegatedIterator(native.GetEnumerator())
+                : new DelegatedIterator(iterable);
+            owned = cursor.OwnedEnumerator(iterable);
+            return cursor;
+        }
+    }
+
     /// <summary>doctest.TestResults (doctests are Python source inside docstrings: Typhon does not run them).</summary>
     internal sealed class TestResults : IPyRepr
     {
@@ -420,6 +444,7 @@ namespace Typhon.Stdlib
     using System.Collections.Generic;
     using System.Linq;
     using System.Numerics;
+    using System.Threading;
     using Typhon.Runtime;
 
     /// <summary>tempfile (subset): the temporary directory and fresh temporary directories/files.</summary>
@@ -814,7 +839,162 @@ namespace Typhon.Stdlib
         public static PyIterator<(object?, PyIterator<object>)> groupby(object iterable, object? key = null) =>
             groupby(Builtins.__iter_dyn(iterable), key);
 
-        public static PyTuple<IEnumerable<T>> tee<T>(IEnumerable<T> iterable, long n = 2) { var items = iterable.ToList(); return new PyTuple<IEnumerable<T>>(Enumerable.Range(0, (int)n).Select(_ => (IEnumerable<T>)items)); }
+        public static PyTuple<IEnumerable<T>> tee<T>(IEnumerable<T> iterable, long n = 2)
+        {
+            int count = TeeCount(n);
+            if (count == 0) return PyTuple<IEnumerable<T>>.Empty;
+            if (iterable is ITeeBranch branch) return TeeBranches<IEnumerable<T>>(branch, count, copyFirst: true);
+            var type = iterable.GetType();
+            var source = type.IsDefined(typeof(PySourceAttribute), inherit: false)
+                ? new TeeSource<T>(Builtins.IterateForTee(iterable, out var owned), owned)
+                : new TeeSource<T>(type == typeof(List<T>) ? ListItems((List<T>)iterable).GetEnumerator() : iterable.GetEnumerator(), iterable);
+            return TeeBranches<IEnumerable<T>>(new TeeBranch<T>(new TeeCursor<T>(source, new TeeBlock<T>(), 0)), count, copyFirst: false);
+        }
+
+        public static PyTuple<IEnumerable<string>> tee(string iterable, long n = 2) => tee(Chars(iterable), n);
+
+        public static PyTuple<object?> tee(object? iterable, long n = 2)
+        {
+            int count = TeeCount(n);
+            if (count == 0) return PyTuple<object?>.Empty;
+            if (iterable is ITeeBranch branch) return TeeBranches<object?>(branch, count, copyFirst: true);
+            var source = new TeeSource<object?>(Builtins.IterateForTee(iterable, out var owned), owned);
+            return TeeBranches<object?>(new TeeBranch<object?>(new TeeCursor<object?>(source, new TeeBlock<object?>(), 0)), count, copyFirst: false);
+        }
+
+        public static PyTuple<object?> tee(object? iterable, object? n) => tee(iterable, checked((long)Builtins.RangeIndex(n)));
+
+        static int TeeCount(long n)
+        {
+            if (n < 0) throw new ArgumentException("n cannot be negative");
+            return checked((int)n);
+        }
+
+        static IEnumerable<T> ListItems<T>(List<T> items)
+        {
+            // Python list iteration follows the live length instead of rejecting mutations.
+            for (int i = 0; i < items.Count; i++) yield return items[i];
+        }
+
+        static PyTuple<T> TeeBranches<T>(ITeeBranch branch, int count, bool copyFirst) where T : class?
+        {
+            var branches = new T[count];
+            branches[0] = (T)(copyFirst ? branch.Copy() : branch);
+            for (int i = 1; i < count; i++) branches[i] = (T)branch.Copy();
+            return new PyTuple<T>(branches);
+        }
+
+        interface ITeeBranch
+        {
+            ITeeBranch Copy();
+        }
+
+        sealed class TeeBranch<T>(TeeCursor<T> cursor) : PyIterator<T>(cursor), ITeeBranch
+        {
+            public ITeeBranch Copy() => new TeeBranch<T>(cursor.Copy());
+        }
+
+        sealed class TeeCursor<T>(TeeSource<T> source, TeeBlock<T> block, int index) : IEnumerator<T>
+        {
+            public T Current { get; private set; } = default!;
+            object? IEnumerator.Current => Current;
+            public TeeCursor<T> Copy() => new TeeCursor<T>(source, block, index);
+
+            public bool MoveNext()
+            {
+                if (index == block.Items.Length)
+                {
+                    block = block.NextBlock();
+                    index = 0;
+                }
+
+                if (!source.TryRead(block, index, out T item)) return false;
+                Current = item;
+                index++;
+                return true;
+            }
+
+            public void Reset() => throw new NotSupportedException();
+            public void Dispose() { }
+        }
+
+        sealed class TeeBlock<T>
+        {
+            public readonly T[] Items = new T[64];
+            public int Count;
+            TeeBlock<T>? _next;
+
+            public TeeBlock<T> NextBlock()
+            {
+                var next = Volatile.Read(ref _next);
+                if (next != null) return next;
+                var block = new TeeBlock<T>();
+                return Interlocked.CompareExchange(ref _next, block, null) ?? block;
+            }
+        }
+
+        // Branches own their current block. The source holds no block reference, so consumed history
+        // becomes collectible when all branches have advanced past it or been dropped.
+        sealed class TeeSource<T>
+        {
+            IEnumerator<T>? _iterator;
+            Builtins.DelegatedIterator? _customIterator;
+            IDisposable? _ownedIterator;
+            int _reading;
+
+            public TeeSource(IEnumerator<T> iterator, IEnumerable<T> iterable)
+            {
+                _iterator = iterator;
+                if (!ReferenceEquals(iterator, iterable)) _ownedIterator = iterator;
+            }
+
+            public TeeSource(Builtins.DelegatedIterator iterator, IDisposable? ownedIterator)
+            {
+                _customIterator = iterator;
+                _ownedIterator = ownedIterator;
+            }
+
+            public bool TryRead(TeeBlock<T> block, int index, out T item)
+            {
+                if (index >= Volatile.Read(ref block.Count) && !ReadSource(block, index))
+                {
+                    item = default!;
+                    return false;
+                }
+                item = block.Items[index];
+                return true;
+            }
+
+            bool ReadSource(TeeBlock<T> block, int index)
+            {
+                if (Interlocked.CompareExchange(ref _reading, 1, 0) != 0)
+                    throw new InvalidOperationException("cannot re-enter the tee iterator");
+
+                try
+                {
+                    if (index < block.Count) return true;
+                    if (_iterator is { } iterator && iterator.MoveNext())
+                        block.Items[index] = iterator.Current;
+                    else if (_customIterator is { } custom && custom.Step(null, null, out object? value))
+                        block.Items[index] = (T)value!;
+                    else
+                    {
+                        // Dispose a private CLR cursor at EOF. A borrowed Python cursor retains its own lifetime.
+                        if (_ownedIterator is { } owned)
+                        {
+                            _ownedIterator = null;
+                            _iterator = null;
+                            _customIterator = null;
+                            owned.Dispose();
+                        }
+                        return false;
+                    }
+                    Volatile.Write(ref block.Count, index + 1);
+                    return true;
+                }
+                finally { Volatile.Write(ref _reading, 0); }
+            }
+        }
     }
 
     /// <summary>collections: Counter, defaultdict, deque, OrderedDict (the classes live in Typhon.Runtime).</summary>

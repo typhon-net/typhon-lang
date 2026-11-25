@@ -39,6 +39,7 @@ namespace Typhon.Stdlib
         public static void rmdir(object path, object? dir_fd = null) =>
             os_.rmdir(os_.__path(path), dir_fd);
         public static void rename(object src, object dst) => os_.rename(os_.__path(src), os_.__path(dst));
+        public static object listdir(object? path = null) => os_.listdir(path);
         public static object scandir(object? path = null) => os_.ScandirPath(path);
         public static void close(long fd) => os_.close(fd);
         public static (long, long) pipe() => os_.pipe();
@@ -105,6 +106,7 @@ namespace Typhon.Stdlib
         public static void rmdir(object path, object? dir_fd = null) =>
             os_.rmdir(os_.__path(path), dir_fd);
         public static void rename(object src, object dst) => os_.rename(os_.__path(src), os_.__path(dst));
+        public static object listdir(object? path = null) => os_.listdir(path);
         public static object scandir(object? path = null) => os_.ScandirPath(path);
         public static void close(long fd) => os_.close(fd);
         public static (long, long) pipe() => os_.pipe();

@@ -51,7 +51,14 @@ namespace Typhon.Compiler.Emit
             if (TupleElementTypes(targetType) is not List<string> types || types.Count < 2 ||
                 types.Count != tuple.Elts.Count || tuple.Elts.Any(item => item is StarredExpr))
                 return null;
-            var converted = tuple.Elts.Select((item, index) => TupleLiteralValue(item, types[index])).ToList();
+            var converted = tuple.Elts.Select((item, index) =>
+            {
+                string type = types[index];
+                string nested = TupleLiteralValue(item, type);
+                if (nested != null || TypeInference.IsUnknown(type) || !MaybeLateBound(item)) return nested;
+                // A dynamic component otherwise contributes object to generic inference, even with a known tuple target.
+                return $"({type})(dynamic?){Paren(EmitValue(item))}";
+            }).ToList();
             if (converted.All(item => item == null)) return null;
             return "(" + string.Join(", ", tuple.Elts.Select((item, index) => converted[index] ?? EmitValue(item, targetTyped: true))) + ")";
         }

@@ -1,0 +1,74 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+#:pylib-source os
+import errno
+import os
+import sys
+import tempfile
+from os import listdir as imported_listdir
+
+class NativePath:
+    def __init__(self, path: str):
+        self.path = path
+    def __fspath__(self) -> str:
+        return self.path
+
+class NativeBytesPath:
+    def __init__(self, path: bytes):
+        self.path = path
+    def __fspath__(self) -> bytes:
+        return self.path
+
+class FabricatedPath:
+    def __getattr__(self, name: str):
+        print("unexpected path lookup")
+        return lambda: "."
+
+class InvalidResultPath:
+    def __fspath__(self) -> int:
+        return 42
+
+def probe() -> None:
+    print(sorted(imported_listdir()) == sorted(imported_listdir(None)))
+    with tempfile.TemporaryDirectory() as directory:
+        os.mkdir(os.path.join(directory, "branch"))
+        with open(os.path.join(directory, "café.txt"), "w") as stream:
+            stream.write("sample")
+        print(sorted(os.listdir(directory)))
+        print(sorted(imported_listdir(path=NativePath(directory))))
+        print(sorted(os.listdir(os.fsencode(directory))))
+        print(sorted(imported_listdir(NativeBytesPath(os.fsencode(directory)))))
+
+        try:
+            imported_listdir(FabricatedPath())
+        except TypeError:
+            print("missing special method")
+
+        try:
+            imported_listdir(InvalidResultPath())
+        except TypeError as error:
+            print(str(error))
+
+        results: list[tuple[str, bool]] = []
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                results.append((entry.name, entry.is_dir()))
+        print(sorted(results))
+
+        missing = os.fsencode(os.path.join(directory, "missing"))
+        try:
+            imported_listdir(missing)
+        except OSError as error:
+            print(error.errno == errno.ENOENT, error.filename == missing)
+
+        descriptor_listing = True
+        if sys.platform == "linux":
+            descriptor = os.open(directory, os.O_RDONLY)
+            try:
+                descriptor_listing = sorted(imported_listdir(descriptor)) == sorted(os.listdir(directory))
+            finally:
+                os.close(descriptor)
+        print(descriptor_listing)
+
+probe()

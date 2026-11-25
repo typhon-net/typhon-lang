@@ -1,0 +1,20 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+class Entry:
+    def __init__(self, name: str, branch: bool):
+        self.name = name
+        self.branch = branch
+
+    def is_branch(self) -> bool:
+        return self.branch
+
+def collect(entry: Any):
+    result: list[tuple[str, tuple[bool, int]]] = []
+    result.append((entry.name, (entry.is_branch(), 2)))
+    result.insert(0, (entry.name, (entry.is_branch(), 1)))
+    print(result)
+
+collect(Entry("path", True))

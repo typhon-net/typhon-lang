@@ -284,6 +284,11 @@ namespace Typhon.Runtime
                 _enumerator = _plainGenerator ? (IEnumerator)IteratorOf((dynamic)iterable!) : __iter_dyn(iterable).GetEnumerator();
             }
 
+            internal DelegatedIterator(IEnumerator enumerator) => _enumerator = enumerator;
+
+            internal IDisposable? OwnedEnumerator(object? input) =>
+                _plainGenerator || ReferenceEquals(_enumerator, input) ? null : _enumerator as IDisposable;
+
             internal bool Step(Exception? error, object? sent, out object? value)
             {
                 if (error is GeneratorExit)

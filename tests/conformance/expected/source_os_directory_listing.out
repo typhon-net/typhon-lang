@@ -1,0 +1,10 @@
+True
+['branch', 'café.txt']
+['branch', 'café.txt']
+[b'branch', b'caf\xc3\xa9.txt']
+[b'branch', b'caf\xc3\xa9.txt']
+missing special method
+expected InvalidResultPath.__fspath__() to return str or bytes, not int
+[('branch', True), ('café.txt', False)]
+True True
+True

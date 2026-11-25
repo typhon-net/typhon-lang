@@ -1,0 +1,122 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import itertools
+
+seen: list[int] = []
+
+def traced():
+    for n in range(4):
+        seen.append(n)
+        yield n
+
+left, right = itertools.tee(traced())
+print("constructed", seen)
+first = iter(left)
+second = iter(right)
+print("left", next(first), seen)
+print("right", next(second), seen)
+print("left rest", list(first))
+print("right rest", list(second))
+print("branches exhausted", list(left), list(right))
+seen.clear()
+print("no branches", itertools.tee(traced(), 0), seen)
+
+def failing():
+    yield 5
+    raise ValueError("source error")
+
+try:
+    l, r = itertools.tee(failing())
+    print("failing source was not read at construction")
+    print("value", next(iter(l)))
+    next(iter(l))
+except ValueError as error:
+    print("failure", str(error))
+
+
+class Source:
+    def __init__(self):
+        self.events: list[str] = []
+        self.position = 0
+
+    def __iter__(self):
+        self.events.append("iter")
+        return self
+
+    def __next__(self) -> int:
+        index = self.position
+        self.position += 1
+        self.events.append(str(index))
+        if index == 1:
+            raise ValueError("recoverable")
+        if index < 3:
+            return 10 + index
+        raise StopIteration
+
+
+def observe(branch) -> None:
+    try:
+        print("value", next(branch))
+    except ValueError as error:
+        print("error", str(error))
+    except StopIteration:
+        print("ended")
+
+
+source = Source()
+print("zero", itertools.tee(source, 0), source.events)
+try:
+    left, right = itertools.tee(source)
+    print("constructed", source.events)
+    observe(left)
+    observe(right)
+    observe(left)
+    observe(right)
+    observe(left)
+    observe(right)
+    print("events", source.events)
+except ValueError as error:
+    print("construction error", str(error), source.events)
+
+values = [1, 2]
+left, right = itertools.tee(values)
+print("first", next(left))
+values.append(3)
+print("remaining", list(left), list(right))
+a, b = itertools.tee(range(5))
+print("prefix", next(a))
+c, d = itertools.tee(a)
+print("nested identity", a is c)
+print("nested branches", list(a), list(c), list(d), list(b))
+
+print("string", [list(iterator) for iterator in itertools.tee("A😀")])
+print("zero invalid iterable", itertools.tee(42, 0))
+try:
+    itertools.tee(range(3), -1)
+except ValueError as error:
+    print("negative", str(error))
+
+class Reentrant:
+    def __init__(self):
+        self.first = True
+        self.branch: object = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> int:
+        if not self.first:
+            raise StopIteration
+        self.first = False
+        try:
+            next(iter(self.branch))
+        except RuntimeError as error:
+            print("reentry", str(error))
+        return 21
+
+
+source = Reentrant()
+left, right = itertools.tee(source)
+source.branch = right
+print("reentrant value", next(left), next(right))

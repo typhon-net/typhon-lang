@@ -428,7 +428,8 @@ namespace Typhon.Stdlib
             PathLike pl => pl.__fspath__(),
             Typhon.Runtime.Path tp => (string)tp,
             null => throw new InvalidCastException("expected str, bytes or os.PathLike object, not NoneType"),
-            _ => Builtins.hasattr(path, "__fspath__") ? ((dynamic)path).__fspath__() : throw new InvalidCastException($"expected str, bytes or os.PathLike object, not {Builtins.PyTypeName(path.GetType())}"),
+            _ => Builtins.TryFileSystemPath(path, out var result) ? result :
+                throw new InvalidCastException($"expected str, bytes or os.PathLike object, not {Builtins.PyTypeName(Builtins.__type_of(path))}"),
         };
 
         /// <summary>fsencode / fsdecode: file names as bytes (UTF-8, the file-system encoding) and back.</summary>
@@ -607,11 +608,39 @@ namespace Typhon.Stdlib
         static FileSystemEnumerable<string> DirectoryNames(string path) =>
             new(path, static (ref FileSystemEntry entry) => entry.FileName.ToString(), DirectoryListingOptions);
 
-        public static List<string> listdir(string path = ".")
+        public static List<string> listdir(string? path = ".")
         {
+            path ??= ".";
             CheckListingPath(path);
             try { return DirectoryNames(path).ToList(); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { throw OsErrors.From(e, path); }
+        }
+
+        public static object listdir(object? path)
+        {
+            if (path == null) return listdir();
+            if (OperatingSystem.IsLinux() && path is int or long)
+            {
+                int fd = checked((int)(long)Builtins.__index_value(path));
+                return WithUnixDescriptor(fd, descriptor =>
+                {
+                    string directory = "/proc/self/fd/" + descriptor.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    try { return listdir(directory); }
+                    catch (Exception e) when (e.Data["errno"] is long number) { throw OsErrors.Errno((int)number); }
+                }, OsErrors.BadFd);
+            }
+            object resolved = fspath(path);
+            return resolved is PyBytes bytes ? ListDirectoryBytes(bytes) : listdir((string)resolved);
+        }
+
+        static List<PyBytes> ListDirectoryBytes(PyBytes path)
+        {
+            try { return listdir(fsdecode(path)).ConvertAll(fsencode); }
+            catch (Exception e) when (e.Data.Contains("filename"))
+            {
+                e.Data["filename"] = path;
+                throw;
+            }
         }
 
         public static void mkdir(string path, long mode = 0x1ff, object? dir_fd = null)
