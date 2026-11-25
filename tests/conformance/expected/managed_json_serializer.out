@@ -1,0 +1,7 @@
+{"numbers": [3.0, -0.0, 1e+20, 1208925819614629174706176, NaN, Infinity], "text": "caf\u00e9 <&> \ud83d\ude00"}
+{"numbers":[3.0,-0.0,1e+20,1208925819614629174706176,NaN,Infinity],"text":"café <&> 😀"}
+{"empty": []}
+[{}, "{}", []]
+opaque object rejected
+custom object rejected
+[1, 2]

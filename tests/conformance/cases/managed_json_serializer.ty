@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import json
+
+
+class Payload:
+    @property
+    def value(self) -> str:
+        print("unexpected getter")
+        return "private"
+
+
+numbers: list[object] = [3.0, -0.0, 1e20, 1208925819614629174706176, float("nan"), float("inf")]
+record: dict[str, object] = {"numbers": numbers, "text": "café <&> 😀"}
+print(json.dumps(record))
+print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+
+empty_typed: list[Payload] = []
+print(json.dumps({"empty": empty_typed}))
+empty: dict[str, object] = {}
+with_empty: list[object] = [empty, "{}", empty_typed]
+print(json.dumps(with_empty))
+
+try:
+    json.dumps({"item": object()})
+except TypeError:
+    print("opaque object rejected")
+try:
+    json.dumps([Payload()])
+except TypeError:
+    print("custom object rejected")
+print(json.dumps([1, 2]))

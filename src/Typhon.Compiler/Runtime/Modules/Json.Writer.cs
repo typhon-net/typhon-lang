@@ -43,7 +43,38 @@ namespace Typhon.Stdlib
             }
         }
 
-        // Map Python objects to BCL writer operations. JSON structure and escaping come from the writer.
+        static void WritePythonFloat(Utf8JsonWriter writer, double number, bool allowNan)
+        {
+            // Ordinary nonintegral floats share the BCL's shortest fixed-point spelling.
+            double magnitude = Math.Abs(number);
+            if (magnitude is >= 1e-4 and < 1e15 && Math.Truncate(number) != number)
+                writer.WriteNumberValue(number);
+            else
+                writer.WriteRawValue(PythonFloatText(number, allowNan), skipInputValidation: true);
+        }
+
+        static string PythonFloatText(double number, bool allowNan)
+        {
+            if (double.IsFinite(number)) return Builtins.str(number);
+            if (!allowNan) throw new ArgumentException("Out of range float values are not JSON compliant: " + Builtins.repr(number));
+            return double.IsNaN(number) ? "NaN" : number > 0 ? "Infinity" : "-Infinity";
+        }
+
+        // Optimize the BCL span range check from its first use to avoid tier-zero boxing.
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        static bool HasLoneSurrogate(string text)
+        {
+            int first = text.AsSpan().IndexOfAnyInRange('\ud800', '\udfff');
+            if (first < 0) return false;
+            for (int i = first; i < text.Length; i++)
+            {
+                if (!char.IsSurrogate(text[i])) continue;
+                if (!char.IsSurrogatePair(text, i)) return true;
+                i++;
+            }
+            return false;
+        }
+
         sealed class PythonJsonEncoder : IDisposable
         {
             readonly ArrayBufferWriter<byte> _output = new ArrayBufferWriter<byte>(256);
@@ -69,15 +100,41 @@ namespace Typhon.Stdlib
             public string Encode(object? value, bool skipKeys, bool ensureAscii, bool checkCircular, bool allowNan,
                 string? indent, string itemSeparator, string keySeparator, object? defaultValue, bool sortKeys)
             {
-                _skipKeys = skipKeys;
-                _checkCircular = checkCircular;
-                _allowNan = allowNan;
-                _defaultValue = defaultValue;
-                _sortKeys = sortKeys;
-                Write(value, 0);
-                _writer.Flush();
+                if (!TrySerialize(value, skipKeys, checkCircular, allowNan, defaultValue, sortKeys))
+                {
+                    _skipKeys = skipKeys;
+                    _checkCircular = checkCircular;
+                    _allowNan = allowNan;
+                    _defaultValue = defaultValue;
+                    _sortKeys = sortKeys;
+                    Write(value, 0);
+                    _writer.Flush();
+                }
                 return FormatPythonJson(_output.WrittenSpan, ensureAscii, indent, itemSeparator, keySeparator,
                     _surrogateStrings, _formatting);
+            }
+
+            bool TrySerialize(object? value, bool skipKeys, bool checkCircular, bool allowNan, object? defaultValue, bool sortKeys)
+            {
+                if (skipKeys || !checkCircular || !allowNan || defaultValue != null || sortKeys ||
+                    !JsonSerializer.IsReflectionEnabledByDefault || !RuntimeFeature.IsDynamicCodeSupported)
+                    return false;
+
+                try
+                {
+                    JsonSerializer.Serialize(_writer, value, PythonSerializer.Options);
+                    var tokens = _output.WrittenSpan;
+                    // The stock converter writes {} for a bare System.Object. Validate ambiguous
+                    // nested objects using the Python writer. An empty root dictionary is known.
+                    if (tokens.Length == 2 ? value?.GetType() != typeof(object) : tokens.IndexOf("{}"u8) < 0)
+                        return true;
+                }
+                // Unsupported types, surrogate strings, and depth or cycle errors need Python handling.
+                catch (NotSupportedException) { }
+                catch (JsonException) { }
+                _writer.Reset();
+                _output.Clear();
+                return false;
             }
 
             public bool Reset()
@@ -107,7 +164,7 @@ namespace Typhon.Stdlib
                     case char character: WriteString(character.ToString(), property: false); return;
                     case bool boolean: _writer.WriteBooleanValue(boolean); return;
                     case long number: _writer.WriteNumberValue(number); return;
-                    case double number: WriteFloat(number); return;
+                    case double number: WritePythonFloat(_writer, number, _allowNan); return;
                     case int number: _writer.WriteNumberValue(number); return;
                     case uint number: _writer.WriteNumberValue(number); return;
                     case ulong number: _writer.WriteNumberValue(number); return;
@@ -115,7 +172,7 @@ namespace Typhon.Stdlib
                     case ushort number: _writer.WriteNumberValue((int)number); return;
                     case byte number: _writer.WriteNumberValue((int)number); return;
                     case sbyte number: _writer.WriteNumberValue((int)number); return;
-                    case float number: WriteFloat(number); return;
+                    case float number: WritePythonFloat(_writer, number, _allowNan); return;
                     case decimal number: _writer.WriteNumberValue(number); return;
                     case BigInteger number: _writer.WriteRawValue(number.ToString(CultureInfo.InvariantCulture), skipInputValidation: true); return;
                     case Enum number: _writer.WriteNumberValue(Convert.ToInt64(number, CultureInfo.InvariantCulture)); return;
@@ -207,8 +264,8 @@ namespace Typhon.Stdlib
                         null => "null",
                         string text => text,
                         bool boolean => boolean ? "true" : "false",
-                        double number => FloatText(number),
-                        float number => FloatText(number),
+                        double number => PythonFloatText(number, _allowNan),
+                        float number => PythonFloatText(number, _allowNan),
                         long or int or short or byte or sbyte or ushort or uint or ulong or BigInteger => Convert.ToString(key, CultureInfo.InvariantCulture),
                         _ => null,
                     };
@@ -223,23 +280,6 @@ namespace Typhon.Stdlib
                 _writer.WriteEndObject();
             }
 
-            void WriteFloat(double number)
-            {
-                // Ordinary nonintegral floats share the BCL's shortest fixed-point spelling.
-                double magnitude = Math.Abs(number);
-                if (magnitude is >= 1e-4 and < 1e15 && Math.Truncate(number) != number)
-                    _writer.WriteNumberValue(number);
-                else
-                    _writer.WriteRawValue(FloatText(number), skipInputValidation: true);
-            }
-
-            string FloatText(double number)
-            {
-                if (double.IsFinite(number)) return Builtins.str(number);
-                if (!_allowNan) throw new ArgumentException("Out of range float values are not JSON compliant: " + Builtins.repr(number));
-                return double.IsNaN(number) ? "NaN" : number > 0 ? "Infinity" : "-Infinity";
-            }
-
             [MethodImpl(MethodImplOptions.AggressiveOptimization)]
             void WriteString(string text, bool property)
             {
@@ -252,21 +292,6 @@ namespace Typhon.Stdlib
                 _stringOrdinal++;
                 if (property) _writer.WritePropertyName(text);
                 else _writer.WriteStringValue(text);
-            }
-
-            // Optimize the BCL span range check from its first use to avoid tier-zero boxing.
-            [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-            static bool HasLoneSurrogate(string text)
-            {
-                int first = text.AsSpan().IndexOfAnyInRange('\ud800', '\udfff');
-                if (first < 0) return false;
-                for (int i = first; i < text.Length; i++)
-                {
-                    if (!char.IsSurrogate(text[i])) continue;
-                    if (!char.IsSurrogatePair(text, i)) return true;
-                    i++;
-                }
-                return false;
             }
 
             static Exception NotSerializable(object value)
