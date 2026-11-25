@@ -1,0 +1,22 @@
+#:pylib-source functools
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import functools
+
+def render(first, middle, last):
+    return first, middle, last
+
+placeholder = functools.Placeholder
+value = functools.partial(render, placeholder, "middle")
+print(value("first", "last"))
+filled = functools.partial(value, "first")
+print(filled("last"))
+try:
+    value()
+except TypeError:
+    print("missing placeholder")
+try:
+    functools.partial(render, "first", placeholder)
+except TypeError:
+    print("trailing placeholder")

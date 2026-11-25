@@ -77,6 +77,7 @@ namespace Typhon.Runtime
         public T this[int index] => _items[index];
         object? IPyTuple.this[int index] => _items[index];
         public int Count => _items.Length;
+        internal void CopyTo(T[] destination, int index) => _items.CopyTo(destination, index);
         public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)_items).GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => _items.GetEnumerator();
         public bool Equals(PyTuple<T>? other)

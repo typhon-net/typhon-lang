@@ -1,0 +1,28 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+#:pylib-source functools
+import functools
+
+
+def pair(left: int, right: int, *, scale: int = 1) -> int:
+    return (left * 17 + right) * scale
+
+
+cache = functools.cache(pair)
+print(cache(2, right=3, scale=7), cache(2, right=3, scale=7), cache(2, scale=7, right=3))
+info = cache.cache_info()
+print(info.hits, info.misses, info.currsize)
+
+
+def compare(left: int, right: int) -> int:
+    return left % 13 - right % 13
+
+
+key = functools.cmp_to_key(compare)
+left = key(17)
+right = key(60)
+same = key(30)
+print(left < right, left <= right, left > right, left >= right, left == right)
+print(left <= same, left >= same, left == same, left != same)
+print(sorted([17, 60, 25, 6, 30, 4], key=key))

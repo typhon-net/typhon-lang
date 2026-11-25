@@ -1267,7 +1267,7 @@ namespace Typhon.Runtime
             var copied = new OrderedDictionary<string, object?>();
             if (keywords != null)
                 foreach (var pair in keywords) copied[pair.Key] = pair.Value;
-            _invocation = new Invocation(func!, new PyTuple<object?>(args), copied);
+            _invocation = new Invocation(func!, new PyTuple<object?>(args.ToArray()), copied);
             __module__ = "functools";
         }
 
@@ -1276,15 +1276,35 @@ namespace Typhon.Runtime
         public override object? __call_kw__(object?[] args, IDictionary<string, object?>? keywords)
         {
             Invocation current = _invocation;
-            var all = new Dictionary<string, object?>();
-            foreach (DictionaryEntry pair in current.Keywords)
+            var stored = current.Keywords.GetType() == typeof(OrderedDictionary<string, object?>)
+                ? (OrderedDictionary<string, object?>)current.Keywords : null;
+            if (stored is { Count: 0 } && keywords == null)
+                return Builtins.__invoke(current.Function, BuildCallArguments(current.Arguments, args));
+
+            var all = stored == null ? new Dictionary<string, object?>() : new Dictionary<string, object?>(stored);
+            if (stored == null)
             {
-                if (pair.Key is not string name) throw new InvalidCastException("keywords must be strings");
-                all[name] = pair.Value;
+                foreach (DictionaryEntry pair in current.Keywords)
+                {
+                    if (pair.Key is not string name) throw new InvalidCastException("keywords must be strings");
+                    all[name] = pair.Value;
+                }
             }
             if (keywords != null)
                 foreach (var pair in keywords) all[pair.Key] = pair.Value;
-            return Builtins.__invoke_kw(current.Function, [.. Builtins.__iter_dyn(current.Arguments), .. args], all);
+            return Builtins.__invoke_kw(current.Function, BuildCallArguments(current.Arguments, args), all);
+        }
+
+        static object?[] BuildCallArguments(ITuple bound, object?[] args)
+        {
+            if (bound is not PyTuple<object?> tuple)
+                return [.. Builtins.__iter_dyn(bound), .. args];
+
+            // The wrapped callable gets its own argument array.
+            var frame = new object?[checked(tuple.Count + args.Length)];
+            tuple.CopyTo(frame, 0);
+            args.CopyTo(frame, tuple.Count);
+            return frame;
         }
 
         public object __reduce__()

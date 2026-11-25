@@ -1,0 +1,42 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from functools import partial
+
+
+def capture(*values, **options):
+    return values, list(options.items())
+
+
+bound = partial(capture, "bound")
+incoming = ["a", "b"]
+print(bound(*incoming), bound(), incoming)
+bare = partial(capture)
+print(bare(), bare("fresh"))
+
+live = partial(capture, "first", right=2, left=1)
+print(live("last", left=9, bonus=3))
+live.keywords["right"] = 4
+print(live(), live.keywords)
+del live.keywords["right"]
+del live.keywords["left"]
+print(live("now"))
+live.keywords["again"] = 5
+print(live("new", again=6), live.keywords)
+
+stored = ("restored", 7)
+keywords = {"mark": "before"}
+restore = getattr(live, "__setstate__")
+restore((capture, stored, keywords, None))
+print(live("tail"), live.args is stored, live.keywords is keywords)
+keywords["mark"] = "after"
+print(live())
+
+restore((capture, stored, {1: "invalid"}, None))
+try:
+    live()
+except TypeError:
+    print("non-string keyword rejected")
+
+replace = partial(getattr(str, "replace"), "a-a-a", "a", "x")
+print(replace(), replace(1))

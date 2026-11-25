@@ -601,10 +601,19 @@ namespace Typhon.Runtime
         }
 
         /// <summary>a += b on late-bound values: a list extends in place (Python's list.__iadd__), anything else adds.</summary>
-        public static dynamic __iadd(dynamic a, dynamic b)
+        public static dynamic __iadd(object? a, object? b)
         {
-            if (a is System.Collections.IList list && !(b is string)) { foreach (var x in (IEnumerable)b) list.Add(x); return a; }
-            return add((object?)a, (object?)b);
+            if (a is not IList list) return add(a, b);
+            if (ReferenceEquals(a, b))
+            {
+                int originalCount = list.Count;
+                for (int index = 0; index < originalCount; index++) list.Add(list[index]);
+            }
+            else
+            {
+                foreach (object? item in __iter_dyn(b)) list.Add(item);
+            }
+            return list;
         }
         public static void insert<T>(this List<T> l, long i, T x) => l.Insert((int)(i < 0 ? Math.Max(0, l.Count + i) : Math.Min(i, l.Count)), x);
         public static void insert<T>(this List<T> l, BigInteger i, T x) => insert(l, checked((long)i), x);

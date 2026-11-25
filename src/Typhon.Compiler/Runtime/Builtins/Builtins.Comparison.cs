@@ -50,6 +50,9 @@ namespace Typhon.Runtime
             a = IntegerValue(a);
             b = IntegerValue(b);
             if (ReferenceEquals(a, b)) return true;
+            if ((a is PyLocalClassInstance || b is PyLocalClassInstance) &&
+                TryRichComparison(a, b, "__eq__", "__eq__", "==", out var equality))
+                return truthy(equality);
             if (b is PyApprox) return b.Equals(a); // (Python tries the right operand's __eq__ when the left one has none for it)
             if (a is null || b is null) return false;
             if (IntLike(a, out var x) && IntLike(b, out var y)) return x == y;
@@ -207,6 +210,9 @@ namespace Typhon.Runtime
                 return la.Count.CompareTo(lb.Count);
             }
             if (a is IComparable c) return c.CompareTo(b);
+            if ((a is PyLocalClassInstance || b is PyLocalClassInstance) &&
+                TryRichComparison(a, b, "__lt__", "__gt__", "<", out var less))
+                return truthy(less) ? -1 : truthy(lt(b, a)) ? 1 : 0;
             // elements with their own operators (Typhon classes with __lt__)
             try { return (bool)((dynamic)a! < (dynamic)b!) ? -1 : (bool)((dynamic)b! < (dynamic)a!) ? 1 : 0; }
             catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
@@ -296,11 +302,21 @@ namespace Typhon.Runtime
             result = null;
             if (a.Owner == null && b.Owner == null) return false;
 
-            Type? leftType = left?.GetType();
-            bool reflectedFirst = leftType != null && right?.GetType().IsSubclassOf(leftType) == true;
+            bool reflectedFirst;
+            if (left is PyLocalClassInstance || right is PyLocalClassInstance)
+            {
+                Type leftType = __type_of(left), rightType = __type_of(right);
+                reflectedFirst = !ReferenceEquals(leftType, rightType) && DirectSubclass(rightType, leftType);
+            }
+            else
+            {
+                Type? leftType = left?.GetType();
+                reflectedFirst = leftType != null && right?.GetType().IsSubclassOf(leftType) == true;
+            }
             if (reflectedFirst && InvokeBinarySlot(b, left, out result)) return true;
             if (InvokeBinarySlot(a, right, out result)) return true;
             if (!reflectedFirst && InvokeBinarySlot(b, left, out result)) return true;
+            if (symbol == "==") return false;
             throw new InvalidCastException($"'{symbol}' not supported between instances of " +
                 $"'{PyTypeName(__type_of(left))}' and '{PyTypeName(__type_of(right))}'");
         }

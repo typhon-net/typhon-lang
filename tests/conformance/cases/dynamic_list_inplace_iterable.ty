@@ -1,0 +1,24 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+def extend_inplace(items: Any, values: Any):
+    items += values
+    return items
+
+
+class Items:
+    def __iter__(self):
+        yield "yielded"
+
+
+items: list[object] = [0]
+print(extend_inplace(items, (1, None)) is items, items)
+extend_inplace(items, {"one": 1, "two": 2})
+extend_inplace(items, "a😀")
+extend_inplace(items, Items())
+print(items)
+extend_inplace(items, items)
+print(items)

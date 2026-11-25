@@ -1,0 +1,40 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+
+def exercise():
+    class Base:
+        def __lt__(self, other):
+            print("base lt")
+            return NotImplemented
+
+        def __eq__(self, other):
+            return NotImplemented
+
+    class Derived(Base):
+        def __gt__(self, other):
+            print("derived gt")
+            return True
+
+        def __eq__(self, other):
+            return NotImplemented
+
+    left = Base()
+    derived = Derived()
+    unrelated = Base()
+    print(left < derived)
+    print(left == derived, left == unrelated, left == left)
+
+    class Reflected:
+        def __gt__(self, other):
+            print("other gt")
+            return True
+
+    print(left < Reflected())
+    try:
+        print(left < unrelated)
+    except TypeError as error:
+        print(str(error))
+
+
+exercise()

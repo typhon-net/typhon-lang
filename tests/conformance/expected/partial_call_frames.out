@@ -1,0 +1,10 @@
+(('bound', 'a', 'b'), []) (('bound',), []) ['a', 'b']
+((), []) (('fresh',), [])
+(('first', 'last'), [('right', 2), ('left', 9), ('bonus', 3)])
+(('first',), [('right', 4), ('left', 1)]) {'right': 4, 'left': 1}
+(('first', 'now'), [])
+(('first', 'new'), [('again', 6)]) {'again': 5}
+(('restored', 7, 'tail'), [('mark', 'before')]) True True
+(('restored', 7), [('mark', 'after')])
+non-string keyword rejected
+x-x-x x-a-a

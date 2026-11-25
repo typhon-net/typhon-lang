@@ -30,6 +30,9 @@ CASES = {
     "itertools": {"count-slice": 512, "chain-filter-batch": 128, "take-drop": 256,
                   "compress-pairwise": 128, "groupby-prefix": 96, "product-prefix": 48,
                   "tee-lockstep": 64, "tee-skew": 64},
+    "functools": {"lru-hit": 32768, "lru-churn": 16384, "cache-keywords": 16384,
+                  "partial-positional": 32768, "partial-keywords": 16384, "reduce": 512,
+                  "dispatch": 8192, "cached-property": 32768, "cmp-sort": 256},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 PREPARE_MODULES = {"io", "os"}

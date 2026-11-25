@@ -1,0 +1,8 @@
+derived gt
+True
+False False True
+base lt
+other gt
+True
+base lt
+'<' not supported between instances of 'Base' and 'Base'

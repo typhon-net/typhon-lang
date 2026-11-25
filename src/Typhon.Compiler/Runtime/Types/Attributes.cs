@@ -497,6 +497,13 @@ namespace Typhon.Runtime
 
         static (Type? Owner, object? Value) LookupSourceSpecialMethod(object? receiver, string name, bool dataOnly = false)
         {
+            if (receiver is PyLocalClassInstance local)
+            {
+                for (Type? typeOwner = local.PythonType; typeOwner is PyLocalDataClass scope; typeOwner = scope.BaseType)
+                    if (scope.Members.TryGetValue(name, out var member))
+                        return (scope, PyMetaclasses.Bind(member, local, local.PythonType));
+                return default;
+            }
             Type? type = receiver?.GetType();
             if (type == null || !type.IsDefined(typeof(PySourceAttribute), false)) return default;
             for (Type? owner = type; owner != null; owner = owner.BaseType)
@@ -518,8 +525,6 @@ namespace Typhon.Runtime
             Type type = value.GetType();
             var source = LookupSourceSpecialMethod(value, name);
             if (source.Owner != null) method = source.Value;
-            else if (value is PyLocalClassInstance local && local.PythonType.TryLookup(name, out var member))
-                method = PyMetaclasses.Bind(member, value, local.PythonType);
             else if (!type.IsDefined(typeof(PySourceAttribute), false) && ReadableInstanceMethod(type, name) != null)
                 method = new PyBoundMethod(value, name, includeNonPublic: true);
             else { path = null; return false; }

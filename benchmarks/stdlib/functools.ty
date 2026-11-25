@@ -1,0 +1,163 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import functools
+
+
+def score(value: int) -> int:
+    return (value * 29 + 7) % 257
+
+
+hot_cache = functools.lru_cache(maxsize=64)(score)
+small_cache = functools.lru_cache(maxsize=16)(score)
+
+
+def pair(left: int, right: int, *, scale: int = 1) -> int:
+    return (left * 17 + right) * scale
+
+
+keyword_cache = functools.cache(pair)
+bound_positional = functools.partial(pair, 7)
+bound_keywords = functools.partial(pair, 7, scale=3)
+
+
+def add(left: int, right: int) -> int:
+    return left + right
+
+
+reduce_values = [(index * 29 + 7) % 257 for index in range(512)]
+
+
+class Item:
+    pass
+
+
+class Tagged(Item):
+    pass
+
+
+@functools.singledispatch
+def classify(value):
+    return 1
+
+
+def classify_integer(value) -> int:
+    return 2
+
+
+def classify_item(value: Item) -> int:
+    return 3
+
+
+integer_kind = type(0)
+classify.register(integer_kind, classify_integer)
+classify.register(Item, classify_item)
+dispatch_values: list[object] = ["text", 3, True, Tagged()]
+
+
+class Reading:
+    def __init__(self):
+        self.calls = 0
+
+    @functools.cached_property
+    def value(self) -> int:
+        self.calls += 1
+        return 17
+
+
+def compare(left: int, right: int) -> int:
+    return left % 13 - right % 13
+
+
+sorting_key = functools.cmp_to_key(compare)
+sort_values = [(index * 43 + 17) % 131 for index in range(128)]
+
+
+def exercise_hot_cache(repetitions: int):
+    hot_cache.cache_clear()
+    for key in range(16):
+        hot_cache(key)
+    checksum = 0
+    for index in range(repetitions):
+        checksum += hot_cache(index % 16)
+    return checksum
+
+
+def exercise_small_cache(repetitions: int):
+    small_cache.cache_clear()
+    checksum = 0
+    for index in range(repetitions):
+        key = index if index % 4 == 0 else index % 8
+        checksum += small_cache(key)
+    return checksum
+
+
+def exercise_keyword_cache(repetitions: int):
+    keyword_cache.cache_clear()
+    checksum = 0
+    for index in range(repetitions):
+        left = index % 32
+        if index % 3 == 0:
+            checksum += keyword_cache(left=left, right=3)
+        else:
+            checksum += keyword_cache(right=3, left=left)
+    return checksum
+
+
+def verify(case: str) -> str:
+    if case == "lru-hit":
+        checksum = exercise_hot_cache(96)
+        return repr((checksum, tuple(hot_cache.cache_info())))
+    if case == "lru-churn":
+        checksum = exercise_small_cache(96)
+        return repr((checksum, tuple(small_cache.cache_info())))
+    if case == "cache-keywords":
+        checksum = exercise_keyword_cache(96)
+        return repr((checksum, tuple(keyword_cache.cache_info())))
+    if case == "partial-positional":
+        return repr(([bound_positional(index) for index in range(24)], bound_positional.args))
+    if case == "partial-keywords":
+        return repr(([bound_keywords(index, scale=5) for index in range(24)],
+                     bound_keywords(11), bound_keywords.keywords))
+    if case == "reduce":
+        return repr([functools.reduce(add, reduce_values, initial) for initial in range(4)])
+    if case == "dispatch":
+        return repr([classify(value) for value in dispatch_values])
+    if case == "cached-property":
+        reading = Reading()
+        first = reading.value
+        second = reading.value
+        return repr((first, second, reading.calls))
+    return repr(sorted(sort_values, key=sorting_key))
+
+
+def workload(case: str, repetitions: int) -> int:
+    if case == "lru-hit":
+        return exercise_hot_cache(repetitions)
+    if case == "lru-churn":
+        return exercise_small_cache(repetitions)
+    if case == "cache-keywords":
+        return exercise_keyword_cache(repetitions)
+    checksum = 0
+    if case == "partial-positional":
+        for index in range(repetitions):
+            checksum += bound_positional(index)
+    elif case == "partial-keywords":
+        for index in range(repetitions):
+            checksum += bound_keywords(index, scale=5)
+    elif case == "reduce":
+        for index in range(repetitions):
+            checksum += functools.reduce(add, reduce_values, index)
+    elif case == "dispatch":
+        for index in range(repetitions):
+            checksum += classify(dispatch_values[index % 4])
+    elif case == "cached-property":
+        reading = Reading()
+        for index in range(repetitions):
+            checksum += reading.value
+        checksum += reading.calls
+    else:
+        for index in range(repetitions):
+            result = sorted(sort_values, key=sorting_key)
+            checksum += result[index % 128]
+    return checksum
