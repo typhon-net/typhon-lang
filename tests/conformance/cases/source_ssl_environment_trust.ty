@@ -10,16 +10,21 @@ from threading import Thread
 
 
 def server_exchange(listener, context, completed):
-    for _ in range(2):
+    # The client tries the trusted certificate first, then the missing CA file.
+    for trusted in (True, False):
         connection, _ = listener.accept()
         with connection:
             connection.settimeout(5)
+            handshake_completed = False
             try:
                 with context.wrap_socket(connection, server_side=True) as secure:
+                    handshake_completed = True
                     if secure.recv(4) == b'ping':
                         secure.sendall(b'pong')
-            except ssl.SSLError:
-                pass
+            except (ssl.SSLError, ConnectionResetError):
+                # The rejecting client can close before the TLS alert reaches the server.
+                if trusted or handshake_completed:
+                    raise
         completed.append(True)
 
 
