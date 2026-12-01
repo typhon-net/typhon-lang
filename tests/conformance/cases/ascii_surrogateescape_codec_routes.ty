@@ -1,0 +1,9 @@
+import codecs
+from urllib.parse import quote, unquote
+
+raw = b"caf\xc3\xa9\x00\xff"
+escaped = codecs.decode(raw, "US_ASCII", "surrogateescape")
+print(repr(escaped), codecs.encode(escaped, "ascii", "surrogateescape") == raw)
+percent = "caf%C3%A9%00%FF"
+decoded = unquote(percent, encoding="ascii", errors="surrogateescape")
+print(repr(decoded), quote(decoded, encoding="ascii", errors="surrogateescape") == percent)

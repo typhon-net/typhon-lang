@@ -1,0 +1,11 @@
+format 4 0101ffff
+compiled >2H 4 (257, 65535)
+dynamic format (257, 65535)
+literal format 65792
+wide unsigned 18446744073709551615
+into 000007003c00 (7, 60)
+records [(257, 65535), (257, 65535)]
+text format True
+ValueError non-ASCII character in struct format
+struct.error embedded null character
+ValueError non-ASCII character in struct format

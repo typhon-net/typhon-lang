@@ -1,0 +1,28 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import binascii
+
+
+payload = b"frame data\x00\xff\x80caf\xc3\xa9\r\n" * 2048
+header = "café Δelta".encode("utf-8")
+armored = binascii.b2a_base64(payload, newline=False)
+
+
+def run_case(case: str) -> bytes:
+    if case == "encode-wrapped":
+        return binascii.b2a_base64(payload, newline=False, wrapcol=76)
+    if case == "encode-header":
+        return binascii.b2a_base64(header, newline=False)
+    return binascii.a2b_base64(armored)
+
+
+def verify(case: str) -> str:
+    return run_case(case).hex()
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    for _ in range(repetitions):
+        checksum += len(run_case(case))
+    return checksum

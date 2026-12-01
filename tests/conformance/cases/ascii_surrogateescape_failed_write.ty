@@ -1,0 +1,13 @@
+import io
+
+raw = b"caf\xc3\xa9\x00\xff"
+buffer = io.BytesIO(raw)
+reader = io.TextIOWrapper(buffer, encoding="ascii", errors="replace", newline="")
+reader.reconfigure(errors="surrogateescape")
+print(repr(reader.read(2)), reader.tell(), buffer.tell())
+try:
+    reader.write("x\udc80😀\udc81y")
+except UnicodeEncodeError as error:
+    print(error.encoding, error.start, error.end)
+print(reader.tell(), buffer.tell(), repr(reader.read()))
+print(buffer.getvalue() == raw)

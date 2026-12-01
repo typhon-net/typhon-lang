@@ -1,0 +1,73 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import pickle
+import tempfile
+
+
+rows: list[list[object]] = [[index, f"record-{index}", index % 3 == 0, None] for index in range(32)]
+data: dict[str, object] = {"label": "café", "rows": rows, "float": 1.25, "integer": -4294967297}
+large = b"sample\x00\xffpayload\n" * 8192
+mutable = bytearray(large)
+shared = [3, 7, 19]
+graph: list[object] = []
+edge: dict[str, object] = {"graph": graph}
+graph.append(edge)
+graph.append(shared)
+graph.append(shared)
+
+
+def file_cycle(file) -> int:
+    file.seek(0)
+    file.truncate()
+    pickle.dump(data, file, protocol=4)
+    pickle.dump(large, file, protocol=5)
+    file.seek(0)
+    main = pickle.load(file)
+    tail = pickle.load(file)
+    return len(main) + len(tail)
+
+
+def verify(case: str) -> str:
+    if case == "memory-protocols":
+        return repr((pickle.loads(pickle.dumps(data, protocol=4)) == data,
+                     pickle.loads(pickle.dumps(data, protocol=5)) == data,
+                     pickle.DEFAULT_PROTOCOL, pickle.HIGHEST_PROTOCOL))
+    if case == "file-transport":
+        with tempfile.TemporaryFile("w+b") as file:
+            checksum = file_cycle(file)
+            file.seek(0)
+            first = pickle.load(file)
+            position = file.tell()
+            second = pickle.load(file)
+            return repr((checksum, first == data, second == large, 0 < position < file.tell(),
+                         file.read(), file.closed))
+    if case == "shared-cycle":
+        clone = pickle.loads(pickle.dumps(graph, protocol=4))
+        return repr((clone is not graph, clone[0]["graph"] is clone,
+                     clone[1] is clone[2], clone[2]))
+    clone = pickle.loads(pickle.dumps(mutable, protocol=5))
+    clone[0] = 35
+    return repr((isinstance(clone, bytearray), len(clone), clone[1:9] == mutable[1:9],
+                 clone[0], mutable[0]))
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "memory-protocols":
+        for index in range(repetitions):
+            result = pickle.loads(pickle.dumps(data, protocol=4 + index % 2))
+            checksum += len(result["rows"])
+    elif case == "file-transport":
+        with tempfile.TemporaryFile("w+b") as file:
+            for _ in range(repetitions):
+                checksum += file_cycle(file)
+    elif case == "shared-cycle":
+        for _ in range(repetitions):
+            clone = pickle.loads(pickle.dumps(graph, protocol=4))
+            checksum += len(clone) + len(clone[1])
+    else:
+        for _ in range(repetitions):
+            clone = pickle.loads(pickle.dumps(mutable, protocol=5))
+            checksum += len(clone)
+    return checksum

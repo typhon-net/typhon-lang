@@ -1,0 +1,29 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""Struct accepts ASCII bytes formats in module functions and compiled formats."""
+
+import struct
+
+format_bytes: bytes = b">2H"
+data = struct.pack(format_bytes, 257, 65535)
+print("format", struct.calcsize(format_bytes), data.hex())
+compiled = struct.Struct(format_bytes)
+print("compiled", compiled.format, compiled.size, compiled.unpack(data))
+print("dynamic format", struct.unpack(format_bytes, data))
+first, second = struct.unpack(b">2H", data)
+print("literal format", first + second)
+print("wide unsigned", struct.unpack(b">Q", b"\xff" * 8)[0])
+target = bytearray(6)
+struct.pack_into(format_bytes, target, 1, 7, 60)
+print("into", target.hex(), struct.unpack_from(format_bytes, target, 1))
+print("records", list(struct.iter_unpack(format_bytes, data + data)))
+print("text format", struct.pack(">2H", 257, 65535) == data)
+
+for bad in [b">H\xff", b">H\x00", b">H\x00\xff"]:
+    try:
+        print(struct.calcsize(bad))
+    except struct.error as error:
+        print("struct.error", error)
+    except ValueError as error:
+        print("ValueError", error)

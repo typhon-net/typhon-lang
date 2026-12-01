@@ -1,0 +1,19 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import gzip
+from gzip import compress
+
+data = b"portable compressed bytes"
+print(gzip.decompress(gzip.compress(data, 1, mtime=0)))
+print(gzip.decompress(compress(data, compresslevel=1, mtime=0)))
+try:
+    gzip.compress(data, 1, 0)
+    print("accepted positional timestamp")
+except TypeError:
+    print("rejected positional timestamp")
+try:
+    result = compress(data, 1, 0)
+    print("accepted positional timestamp", len(result))
+except TypeError:
+    print("rejected positional timestamp")

@@ -14,7 +14,7 @@ namespace Typhon.Stdlib
         public static HMAC @new(object key, object? msg = null, object? digestmod = null) => new HMAC(key, msg, digestmod);
 
         /// <summary>hmac.digest(key, msg, digest): the HMAC of msg at once.</summary>
-        public static PyBytes digest(object key, object msg, object digest) => new HMAC(key, msg, digest).digest();
+        public static PyBytes digest(object key, object msg, object digest) => HMAC.FromBuffer(key, msg, digest).digest();
 
         /// <summary>
         /// compare_digest(a, b): equality in time that does not depend on where the values differ (two str, or two
@@ -45,6 +45,20 @@ namespace Typhon.Stdlib
             public readonly long digest_size, block_size;
 
             public HMAC(object key, object? msg = null, object? digestmod = null)
+                : this(StrictKey(key), msg, digestmod) { }
+
+            static byte[] StrictKey(object key) => key switch
+            {
+                PyBytes bytes => bytes.Data,
+                PyByteArray bytes => bytes.ToArray(),
+                byte[] bytes => bytes,
+                _ => throw new InvalidCastException($"key: expected bytes or bytearray, but got '{Builtins.PyTypeName(Builtins.__type_of(key))}'"),
+            };
+
+            internal static HMAC FromBuffer(object key, object? msg, object? digestmod) =>
+                new HMAC(ByteOps.Buffer(key), msg, digestmod);
+
+            HMAC(byte[] key, object? msg, object? digestmod)
             {
                 if (digestmod == null) throw new InvalidCastException("Missing required argument 'digestmod'.");
                 string algo = (digestmod switch
@@ -66,7 +80,7 @@ namespace Typhon.Stdlib
                     _ => throw new ArgumentException($"unsupported hash type {algo}"),
                 };
                 name = "hmac-" + algo;
-                _key = ByteOps.Buffer(key);
+                _key = key;
                 _h = IncrementalHash.CreateHMAC(_alg, _key);
                 if (msg != null) update(msg);
             }
@@ -120,7 +134,7 @@ namespace Typhon.Stdlib
         public static hmac.HMAC @new(object key, object? msg, string digestmod)
         {
             if (!TryAlgorithm(digestmod, out string algorithm)) throw new UnknownHashError(digestmod);
-            return new hmac.HMAC(key, msg, algorithm);
+            return hmac.HMAC.FromBuffer(key, msg, algorithm);
         }
 
         public static PyBytes compute_digest(object key, object msg, string digest) =>

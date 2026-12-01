@@ -1,0 +1,88 @@
+import base64
+import binascii
+
+TOKENS = (b'\xfb\xffabcdefghij', b'\xff\xfbabcdefghijklmnopq', b'\xff\xffabcdefghijklmnopqrstuvwxyzABCD')
+BLOCK = bytes(range(256))
+URL_BUFFER = BLOCK * 256 + b'\xfb'
+FAMILY_BUFFER = (b'    \x00\x00\x00\x00' + BLOCK) * 16
+ALT_BUFFER = BLOCK * 4 + b'\xfb\xff'
+ALT_ENCODED = base64.b64encode(ALT_BUFFER, altchars=b'!*', wrapcol=76)
+MALFORMED = (b'=AAA', b'TQ=', b'TQ==junk', b'T Q==', b'TQ!!', b'A', b'AA\xff=')
+
+def strict(data: bytes) -> str:
+    try:
+        return repr(base64.b64decode(data, validate=True))
+    except Exception as error:
+        return type(error).__name__ + ": " + str(error)
+
+def family_result(case: str, data: bytes) -> tuple[bytes, bytes]:
+    if case == "base16":
+        result = base64.b16encode(data)
+        return result, base64.b16decode(result)
+    if case == "base32":
+        result = base64.b32encode(data)
+        return result, base64.b32decode(result)
+    if case == "base32hex":
+        result = base64.b32hexencode(data)
+        return result, base64.b32hexdecode(result)
+    # Use the public binascii accelerator where both Typhon providers expose it.
+    if case == "ascii85":
+        result = binascii.b2a_ascii85(data, foldspaces=True, adobe=True)
+        return result, binascii.a2b_ascii85(result, foldspaces=True, adobe=True)
+    if case == "base85":
+        result = binascii.b2a_base85(data)
+        return result, binascii.a2b_base85(result)
+    result = binascii.b2a_base85(data, alphabet=binascii.Z85_ALPHABET)
+    return result, binascii.a2b_base85(result, alphabet=binascii.Z85_ALPHABET)
+
+def fingerprint(data: bytes) -> tuple[int, int, bytes, bytes]:
+    return len(data), binascii.crc32(data), data[:12], data[-12:]
+
+def verify(case: str):
+    if case == "url-token":
+        return [base64.urlsafe_b64encode(data) for data in TOKENS]
+    if case == "url-buffer":
+        encoded = base64.urlsafe_b64encode(URL_BUFFER)
+        return fingerprint(encoded), base64.urlsafe_b64decode(encoded) == URL_BUFFER
+    if case == "url-unpadded":
+        return fingerprint(base64.urlsafe_b64encode(URL_BUFFER, padded=False))
+    if case == "standard-buffer":
+        return fingerprint(base64.b64encode(URL_BUFFER))
+    if case == "altchars":
+        return fingerprint(ALT_ENCODED), base64.b64decode(ALT_ENCODED, altchars=b'!*') == ALT_BUFFER
+    if case == "strict-malformed":
+        return tuple(strict(data) for data in MALFORMED)
+    encoded, decoded = family_result(case, FAMILY_BUFFER)
+    return fingerprint(encoded), decoded == FAMILY_BUFFER
+
+def workload(case: str, repetitions: int) -> int:
+    total = 0
+    if case == "url-token":
+        for index in range(repetitions):
+            result = base64.urlsafe_b64encode(TOKENS[index % 3])
+            total += len(result) + result[0]
+    elif case == "url-buffer":
+        for index in range(repetitions):
+            result = base64.urlsafe_b64encode(URL_BUFFER)
+            total += len(result) + result[index & 31]
+    elif case == "url-unpadded":
+        for index in range(repetitions):
+            result = base64.urlsafe_b64encode(URL_BUFFER, padded=False)
+            total += len(result) + result[index & 31]
+    elif case == "standard-buffer":
+        for index in range(repetitions):
+            result = base64.b64encode(URL_BUFFER)
+            total += len(result) + result[index & 31]
+    elif case == "altchars":
+        for index in range(repetitions):
+            encoded = base64.b64encode(ALT_BUFFER, altchars=b'!*', wrapcol=76)
+            decoded = base64.b64decode(encoded, altchars=b'!*')
+            total += len(encoded) + len(decoded) + decoded[index & 31]
+    elif case == "strict-malformed":
+        for index in range(repetitions):
+            total += len(strict(MALFORMED[index % len(MALFORMED)]))
+    else:
+        for index in range(repetitions):
+            encoded, decoded = family_result(case, FAMILY_BUFFER)
+            total += len(encoded) + len(decoded) + decoded[index & 31]
+    return total

@@ -1,0 +1,6 @@
+list (48, 107)
+tuple 48
+text struct (5, b'CD')
+bytes struct (5, b'CD')
+fixed struct 5
+arity not enough values to unpack (expected 3, got 2)

@@ -1,0 +1,16 @@
+offsets -1 day, 20:00:00 -1 day, 19:00:00
+UTC 2024-11-03T05:30:00+00:00 2024-11-03T06:30:00+00:00
+one zone True False False True True 0:00:00 []
+hash folds True [0, 0]
+one zone keys 1 late late 1
+two zones False False True True
+UTC equality False False False False
+equal instants False True True 0:00:00
+distinct instants True True 1:00:00 -1 day, 23:00:00
+two zone keys 2 2
+unequal wall time False [0]
+ordering offsets True [0]
+unambiguous zones True True True True
+unambiguous hashes True True 1
+fixed UTC True True
+naive folds True True False

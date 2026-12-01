@@ -43,8 +43,14 @@ namespace Typhon.Runtime
             return (byte)x;
         }
 
-        internal static byte[] Buffer(object? value) => value is PyBytes or PyByteArray or byte[] or global::memoryview or Typhon.Stdlib._pickle.PickleBuffer
-            ? From(value) : throw new InvalidCastException("object supporting the buffer API required");
+        internal static bool IsBuffer(object? value) =>
+            value is PyBytes or PyByteArray or byte[] or global::memoryview or Typhon.Stdlib._pickle.PickleBuffer or IPyArrayBuffer;
+
+        internal static byte[] Buffer(object? value)
+        {
+            if (value is IPyArrayBuffer array) return array.tobytes().Data;
+            return IsBuffer(value) ? From(value) : throw new InvalidCastException("object supporting the buffer API required");
+        }
 
         public static byte[] From(object? o) => o switch
         {
@@ -109,13 +115,52 @@ namespace Typhon.Runtime
                     output[index++] = rune.Value < limit ? (byte)rune.Value : (byte)'?';
                 return new PyBytes(index == output.Length ? output : output[..index]);
             }
+            throw SingleByteEncodeError(text, start, limit);
+        }
+
+        static UnicodeEncodeError SingleByteEncodeError(string text, int start, int limit)
+        {
             int end = start;
             while (end < text.Length && text[end] >= limit) end++;
             int length = 0;
             foreach (var rune in text.AsSpan(start, end - start).EnumerateRunes()) length++;
-            throw new UnicodeEncodeError(limit == 128 ? "ascii" : "latin-1", text, start, start + length,
+            return new UnicodeEncodeError(limit == 128 ? "ascii" : "latin-1", text, start, start + length,
                 $"ordinal not in range({limit})");
         }
+
+        internal static bool UsesAsciiSurrogateEscape(Encoding codec, string errors) =>
+            errors == "surrogateescape" && codec.CodePage == Encoding.ASCII.CodePage;
+
+        internal static byte[] EncodeAsciiSurrogateEscape(string text)
+        {
+            var output = new byte[text.Length];
+            Ascii.FromUtf16(text.AsSpan(), output, out int prefix);
+            for (int i = prefix; i < text.Length; i++)
+            {
+                char value = text[i];
+                if (value < 128) output[i] = (byte)value;
+                else if (value is >= (char)0xdc80 and <= (char)0xdcff) output[i] = (byte)(value - 0xdc00);
+                else throw SingleByteEncodeError(text, i, 128);
+            }
+            return output;
+        }
+
+        internal static string DecodeAsciiSurrogateEscape(byte[] data) =>
+            string.Create(data.Length, data, static (output, input) => DecodeAsciiSurrogateEscape(input, output));
+
+        internal static int DecodeAsciiSurrogateEscape(ReadOnlySpan<byte> data, Span<char> output)
+        {
+            Ascii.ToUtf16(data, output, out int prefix);
+            for (int i = prefix; i < data.Length; i++)
+            {
+                byte value = data[i];
+                output[i] = (char)(value < 128 ? value : 0xdc00 + value);
+            }
+            return data.Length;
+        }
+
+        static readonly Encoding Cp437 = CodePagesEncodingProvider.Instance.GetEncoding(
+            437, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
 
         public static Encoding EncodingOf(string encoding, string errors)
         {
@@ -132,6 +177,7 @@ namespace Typhon.Runtime
                 "utf-32" or "utf32" => new UTF32Encoding(!BitConverter.IsLittleEndian, true, true),
                 "utf-32-le" or "utf-32le" => new UTF32Encoding(false, false, true),
                 "utf-32-be" or "utf-32be" => new UTF32Encoding(true, false, true),
+                "cp437" or "437" or "cspc8codepage437" or "ibm437" => Cp437,
                 "locale" => CodePagesEncodingProvider.Instance.GetEncoding(0) ?? new UTF8Encoding(false, true),
                 _ => Encoding.GetEncoding(encoding),
             };
@@ -206,7 +252,17 @@ namespace Typhon.Runtime
         {
             if (Typhon.Stdlib.codecs.IsIdna(encoding)) return Typhon.Stdlib.codecs.EncodeIdna(text, errors);
             var codec = EncodingOf(encoding, errors);
-            byte[] bytes = codec.GetBytes(text);
+            if (UsesAsciiSurrogateEscape(codec, errors)) return EncodeAsciiSurrogateEscape(text);
+            byte[] bytes;
+            try { bytes = codec.GetBytes(text); }
+            catch (EncoderFallbackException error) when (errors == "strict" && codec is UTF8Encoding)
+            {
+                int end = error.Index + 1;
+                while (end < text.Length && char.IsSurrogate(text[end]) && !char.IsSurrogatePair(text, end)) end++;
+                var offsets = new StringOffsets(text);
+                throw new UnicodeEncodeError("utf-8", text, offsets.ToCodePoint(error.Index), offsets.ToCodePoint(end),
+                    "surrogates not allowed");
+            }
             return CodecName(encoding) is "utf-8-sig" or "utf-16" or "utf16" or "utf-32" or "utf32"
                 ? [.. codec.GetPreamble(), .. bytes] : bytes;
         }
@@ -237,6 +293,7 @@ namespace Typhon.Runtime
                     break;
             }
             var codec = EncodingOf(encoding, errors == "surrogatepass" ? "strict" : errors);
+            if (UsesAsciiSurrogateEscape(codec, errors)) return DecodeAsciiSurrogateEscape(data);
             if (errors == "surrogatepass")
             {
                 if (codec is UTF8Encoding) return DecodeUtf8(input, encoding, errors);
@@ -790,6 +847,7 @@ namespace Typhon.Stdlib
     using System.Linq;
     using System.Numerics;
     using System.Runtime.InteropServices;
+    using System.Text;
     using Typhon.Runtime;
 
     /// <summary>hashlib: md5, sha1, sha256, sha384, sha512 (on .NET's implementations).</summary>
@@ -814,7 +872,20 @@ namespace Typhon.Stdlib
         sealed class Item { public char Code; public int Count; public int Size; public int Offset; }
 
         static readonly Dictionary<string, Struct> Cache = new Dictionary<string, Struct>();
-        static Struct Of(string fmt) { lock (Cache) return Cache.TryGetValue(fmt, out var s) ? s : Cache[fmt] = new Struct(fmt); }
+
+        static string FormatText(object? format) => format switch
+        {
+            string text => text,
+            PyString text => text.Text,
+            PyBytes bytes => Encoding.Latin1.GetString(bytes.Data),
+            _ => throw new InvalidCastException($"Struct() argument 1 must be a str or bytes object, not {Builtins.PyTypeName(Builtins.__type_of(format))}"),
+        };
+
+        static Struct Of(object? format)
+        {
+            string text = FormatText(format);
+            lock (Cache) return Cache.TryGetValue(text, out var compiled) ? compiled : Cache[text] = new Struct(text);
+        }
 
         /// <summary>struct.Struct(format): a compiled format.</summary>
         internal sealed class Struct
@@ -824,25 +895,28 @@ namespace Typhon.Stdlib
             readonly List<Item> _items = new List<Item>();
             readonly bool _little;
 
-            public Struct(string format)
+            public Struct(object? format)
             {
-                this.format = format;
+                var text = FormatText(format);
+                if (!Ascii.IsValid(text)) throw new ArgumentException("non-ASCII character in struct format");
+                if (text.Contains('\0')) throw new error("embedded null character");
+                this.format = text;
                 int i = 0;
-                char order = format.Length > 0 && "@=<>!".IndexOf(format[0]) >= 0 ? format[i++] : '@';
+                char order = text.Length > 0 && "@=<>!".IndexOf(text[0]) >= 0 ? text[i++] : '@';
                 bool native = order == '@';
                 _little = order == '<' || (order == '@' || order == '=') && BitConverter.IsLittleEndian;
                 int offset = 0;
-                while (i < format.Length)
+                while (i < text.Length)
                 {
-                    char ch = format[i];
+                    char ch = text[i];
                     if (char.IsWhiteSpace(ch)) { i++; continue; }
                     int count = 1;
                     if (char.IsAsciiDigit(ch))
                     {
                         count = 0;
-                        while (i < format.Length && char.IsAsciiDigit(format[i])) count = count * 10 + (format[i++] - '0');
-                        if (i >= format.Length) throw new error("repeat count given without format specifier");
-                        ch = format[i];
+                        while (i < text.Length && char.IsAsciiDigit(text[i])) count = count * 10 + (text[i++] - '0');
+                        if (i >= text.Length) throw new error("repeat count given without format specifier");
+                        ch = text[i];
                     }
                     i++;
                     int sz = SizeOf(ch, native);
@@ -997,12 +1071,12 @@ namespace Typhon.Stdlib
             static double ToDouble(object? v) => v is BigInteger b ? (double)b : Convert.ToDouble(v, CultureInfo.InvariantCulture);
         }
 
-        public static PyBytes pack(string format, params object?[] v) => Of(format).pack(v);
-        public static void pack_into(string format, PyByteArray buffer, long offset, params object?[] v) => Of(format).pack_into(buffer, offset, v);
-        public static PyTuple<object?> unpack(string format, object buffer) => Of(format).unpack(buffer);
-        public static PyTuple<object?> unpack_from(string format, object buffer, long offset = 0) => Of(format).unpack_from(buffer, offset);
-        public static IEnumerable<PyTuple<object?>> iter_unpack(string format, object buffer) => Of(format).iter_unpack(buffer);
-        public static long calcsize(string format) => Of(format).size;
+        public static PyBytes pack(object? format, params object?[] v) => Of(format).pack(v);
+        public static void pack_into(object? format, PyByteArray buffer, long offset, params object?[] v) => Of(format).pack_into(buffer, offset, v);
+        public static PyTuple<object?> unpack(object? format, object buffer) => Of(format).unpack(buffer);
+        public static PyTuple<object?> unpack_from(object? format, object buffer, long offset = 0) => Of(format).unpack_from(buffer, offset);
+        public static IEnumerable<PyTuple<object?>> iter_unpack(object? format, object buffer) => Of(format).iter_unpack(buffer);
+        public static long calcsize(object? format) => Of(format).size;
         /// <summary>An item of a literal format's unpacked tuple, as its static type (the compiler knows the format).</summary>
         public static T __item<T>(object? v) => v is T t ? t : typeof(T) == typeof(BigInteger) ? (T)(object)(v is long l ? new BigInteger(l) : (BigInteger)v!) : (T)Convert.ChangeType(v, typeof(T), CultureInfo.InvariantCulture)!;
     }

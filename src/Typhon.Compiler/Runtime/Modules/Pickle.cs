@@ -59,20 +59,40 @@ namespace Typhon.Stdlib
 
         public static PyBytes dumps(object? obj, long? protocol = null)
         {
+            using var stream = new MemoryStream();
+            WriteRecord(obj, stream, protocol);
+            return new PyBytes(stream.ToArray());
+        }
+
+        static void WriteRecord(object? obj, Stream stream, long? protocol)
+        {
             long version = protocol is null or < 0 ? DEFAULT_PROTOCOL : protocol.Value;
             if (version is < 4 or > HIGHEST_PROTOCOL)
                 throw new ArgumentException($"unsupported pickle protocol: {version}");
-            using var stream = new MemoryStream();
             using var binary = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
             binary.Write((byte)0x80); // PROTO
             binary.Write((byte)version);
             new Pickler(binary, version).Write(obj, 0);
             binary.Write((byte)'.'); // STOP
-            return new PyBytes(stream.ToArray());
         }
 
-        public static void dump(object? obj, object file, long? protocol = null) =>
-            Builtins.__invoke((object?)Builtins.getattr(file, "write"), [dumps(obj, protocol)]);
+        public static void dump(object? obj, object file, long? protocol = null)
+        {
+            var writer = (object?)Builtins.getattr(file, "write");
+            if (file is io.IOBase sink && writer is PyBoundMethod { Name: "write" } method && ReferenceEquals(method.Target, file))
+            {
+                var type = sink.GetType();
+                if (type == typeof(PyBinaryFile) || type == typeof(io.FileIO) || type == typeof(io.BytesIO))
+                {
+                    using var stream = new MemoryStream();
+                    WriteRecord(obj, stream, protocol);
+                    sink._checkClosed();
+                    StreamOps.Write(StreamOps.StreamOf(sink), stream.GetBuffer().AsSpan(0, (int)stream.Length));
+                    return;
+                }
+            }
+            Builtins.__invoke(writer, [dumps(obj, protocol)]);
+        }
 
         public static dynamic? loads(object data)
         {
@@ -80,9 +100,15 @@ namespace Typhon.Stdlib
             return Read(stream);
         }
 
-        public static dynamic? load(object file) =>
-            file is io.IOBase { __stream: Stream stream } && (file is io.BufferedIOBase or io.RawIOBase)
-                ? Read(stream) : throw new InvalidCastException("pickle.load() expects a binary file");
+        public static dynamic? load(object file)
+        {
+            if (file is io.IOBase source && file is (io.BufferedIOBase or io.RawIOBase))
+            {
+                source._checkClosed();
+                if (source.__stream is Stream stream) return Read(stream);
+            }
+            throw new InvalidCastException("pickle.load() expects a binary file");
+        }
 
         static object? Read(Stream stream)
         {

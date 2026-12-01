@@ -1,0 +1,10 @@
+b'|9A' True
+True
+True
+b'\x00'
+[(b'x', b' ')] [120, 61, 43]
+[(b'x', b' ')] [(b'x', b'2')]
+{b'x': [b'\xff']}
+[(b'x', b'1')]
+BufferError memoryview: underlying buffer is not C-contiguous
+TypeError argument should be bytes, buffer or ASCII string, not 'memoryview'

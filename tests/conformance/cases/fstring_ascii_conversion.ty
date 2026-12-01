@@ -1,0 +1,8 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+text = "café"
+width = 12
+print(f"{text!a}", f"{text!r}", f"{text!s}")
+print(f"<{text!a:>{width}}>")
+print(f"<{5!s:>4}> <{5!r:>4}>")

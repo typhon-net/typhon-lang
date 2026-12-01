@@ -55,6 +55,7 @@ namespace Typhon.Compiler.Semantics
         public string NarrowTo;
         public bool IsParams;
         public bool IsPackedArguments;
+        public bool IsKeywordOnly;
         public bool IsOptional;
         /// <summary>The parameter is System.Delegate itself (ASP.NET Core's MapGet): any function, by its own signature.</summary>
         public bool IsDelegateBase;

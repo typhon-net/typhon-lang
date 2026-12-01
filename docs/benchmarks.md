@@ -55,6 +55,12 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `struct` | Little- and big-endian records, native alignment and padding, offset buffer writes and reads, record stream iteration | 8,192, 8,192, 8,192, 16,384, 4,096, 64 |
 | `copy` | Shallow lists, dictionaries and sets, deep trees and cyclic graphs, shallow and deep copy hooks | 4,096, 4,096, 4,096, 128, 2,048, 4,096 |
 | `gzip` | Read a binary member, write small and large binary payloads, append members, write UTF-8 text | 64, 256, 64, 128, 128 |
+| `urllib.parse` | Split distinct and repeated URLs, quote Unicode and ASCII paths, unquote UTF-8 text and bytes, parse text and bytes queries, group keys, enforce a field limit | 2,048, 2,048, 4,096, 8,192, 4,096, 4,096, 256, 256, 256, 1,024 |
+| `datetime` | UTC and fixed offsets, ISO fractions, strptime, fold state, parse errors, formatting, arithmetic, ordinal conversion in both directions, weekdays, ISO week conversion in both directions | 1,024, 1,024, 1,024, 1,024, 128, 1,024, 1,024, 256, 256, 256, 256, 256 |
+| `pickle` | In-memory protocols 4 and 5, sequential file round trips, shared and cyclic data, protocol 5 bytearray | 96, 24, 128, 48 |
+| `binascii` | Wrapped Base64 payload encoding, short Base64 header encoding, flat Base64 decoding | 32, 2,048, 32 |
+| `zipfile` | Read stored and deflated members, append a member, list filenames | 64, 64, 64, 256 |
+| `base64` | URL-safe tokens, padded and unpadded buffers, standard buffers, alternate symbols, strict malformed inputs, and other supported bases | 8,192, 128, 128, 128, 512, 1,024, 128, 128, 128, 128, 128, 128 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,

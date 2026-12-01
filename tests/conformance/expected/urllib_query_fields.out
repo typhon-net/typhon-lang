@@ -1,0 +1,16 @@
+[('q', 'red blue'), ('Q', 'é'), ('q', '�'), ('x', '+ '), ('bad', '%GG')]
+[('q', 'red blue'), ('empty', ''), ('Q', 'é'), ('q', '�'), ('flag', ''), ('x', '+ '), ('bad', '%GG')]
+{'q': ['red blue', '�'], 'empty': [''], 'Q': ['é'], 'flag': [''], 'x': ['+ '], 'bad': ['%GG']}
+[('a', '==b'), ('key', ''), ('', 'value')]
+[('a', '1'), ('b', 'é')]
+[('a', '=é'), ('b', 'x')]
+[(b'x', b'\xff'), (b'x', b''), (b'q', b'a b')]
+{b'x': [b'\xff', b' '], b'X': [b'']}
+[(b'a', b'\x00'), (b'b', b'+ ')]
+[] [] []
+ValueError bad query field: ''
+ValueError bad query field: b'flag'
+ValueError Max number of fields exceeded
+ValueError Separator must be of type string or bytes.
+UnicodeDecodeError
+UnicodeEncodeError

@@ -1,0 +1,39 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""A bound native params call must flatten Python positional values and spreads."""
+
+import posixpath
+import struct
+from struct import pack as pack_record
+from typing import Any, Iterator
+
+
+def join_parts(base: str, parts: Any) -> str:
+    return posixpath.join(base, *parts)
+
+
+def forwarded(base: str, *parts: object) -> str:
+    return join_parts(base, parts)
+
+
+def field_tail(fields: list[int]) -> bytes:
+    return struct.pack("<HH" + "Q" * len(fields), 1, 8 * len(fields), *fields)
+
+
+def iterator_fields() -> Iterator[int]:
+    yield 4
+    yield 5
+
+
+def record_order(values: list[int]) -> bytes:
+    return pack_record("<4H", 1, *values, 3, *[4])
+
+
+parts: list[str] = ["alpha", "beta"]
+print("path", forwarded("data", "nested", "item"), forwarded("data"))
+print("known path", posixpath.join("data", *parts))
+print("field tail", field_tail([41, 42]).hex(), field_tail([]).hex())
+print("mixed", record_order([2]).hex())
+print("iterator", struct.pack(b"<3H", 3, *iterator_fields()).hex())
+print("filled prefix", struct.pack(*[b"<H", 12]).hex())

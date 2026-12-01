@@ -1,0 +1,62 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""Equality and hashing around a repeated wall-clock hour using explicit offsets."""
+
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+
+
+class RepeatedHour(tzinfo):
+    def __init__(self) -> None:
+        self.calls: list[int] = []
+
+    def utcoffset(self, value: datetime | None) -> timedelta:
+        if value is not None:
+            self.calls.append(value.fold)
+            if value.month == 11 and value.day == 3 and value.hour == 1 and value.fold == 1:
+                return timedelta(hours=-5)
+        return timedelta(hours=-4)
+
+    def tzname(self, value: datetime | None) -> str:
+        return "RepeatedHour"
+
+    def __repr__(self) -> str:
+        return "RepeatedHour()"
+
+
+zone = RepeatedHour()
+peer = RepeatedHour()
+early = datetime(2024, 11, 3, 1, 30, tzinfo=zone)
+late = early.replace(fold=1)
+other_early = early.replace(tzinfo=peer)
+other_late = late.replace(tzinfo=peer)
+early_utc = early.astimezone(UTC)
+late_utc = late.astimezone(UTC)
+print("offsets", early.utcoffset(), late.utcoffset())
+print("UTC", early_utc.isoformat(), late_utc.isoformat())
+zone.calls.clear()
+print("one zone", early == late, early != late, early < late, early <= late, early >= late, late - early, zone.calls)
+zone.calls.clear()
+print("hash folds", hash(early) == hash(late), zone.calls)
+keys = {early: "early", late: "late"}
+print("one zone keys", len(keys), keys[early], keys[late], len({early, late}))
+print("two zones", early == other_early, late == other_late, early != other_early, late != other_late)
+print("UTC equality", early == early_utc, early_utc == early, late == late_utc, late_utc == late)
+print("equal instants", early < early_utc, early <= early_utc, early >= early_utc, early_utc - early)
+print("distinct instants", early < other_late, other_late > early, other_late - early, early - other_late)
+print("two zone keys", len({early, other_early}), len({late, late_utc}))
+
+fixed_offset = timezone(timedelta(hours=-4), "fixed")
+different_wall = datetime(2024, 11, 3, 1, 31, tzinfo=fixed_offset)
+zone.calls.clear()
+print("unequal wall time", early == different_wall, zone.calls)
+zone.calls.clear()
+print("ordering offsets", early < different_wall, zone.calls)
+winter = datetime(2024, 12, 1, 1, 30, tzinfo=zone, fold=1)
+other_winter = winter.replace(tzinfo=peer)
+winter_utc = winter.astimezone(UTC)
+print("unambiguous zones", winter == other_winter, winter == winter_utc, winter_utc == winter, winter == winter.replace(tzinfo=fixed_offset))
+print("unambiguous hashes", hash(winter) == hash(other_winter), hash(winter) == hash(winter_utc), len({winter, other_winter, winter_utc}))
+print("fixed UTC", winter_utc == winter.replace(tzinfo=fixed_offset), hash(winter_utc) == hash(winter.replace(tzinfo=fixed_offset)))
+naive = winter.replace(tzinfo=None)
+print("naive folds", naive == naive.replace(fold=0), hash(naive) == hash(naive.replace(fold=0)), naive == winter)

@@ -1867,7 +1867,7 @@ namespace Typhon.Compiler.Emit
             {
                 sig.Scope.ClassArgument = f.Params[0].Name;
                 sig.Scope.Params.Add(sig.Scope.ClassArgument);
-                sig.Scope.Types[sig.Scope.ClassArgument] = "global::System.Type";
+                sig.Scope.Types[sig.Scope.ClassArgument] = sig.Scope.ReboundReceiver == null ? "global::System.Type" : "dynamic";
             }
             if (sig.IsAsync && sig.IsGenerator) mods = mods.Replace(" async", "");
 

@@ -1,0 +1,30 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+def translate_typed(value: str, table: list[str]) -> str:
+    return value.translate(table)
+
+
+def translate_dynamic(value, table):
+    return value.translate(table)
+
+
+print(repr(translate_typed("\x00\x01\x02é😀\ud800", ["a", "xy"])))
+print(repr(translate_dynamic(b"\x00\x01\x02\xff".decode("latin1"), [None, 0x1F642, "xy"])))
+print(repr(translate_dynamic("abc😀", [])))
+print(repr(translate_dynamic("", [None])))
+print(repr(translate_dynamic("\x00\x01\x02", [0xD800, False, True])))
+print(repr(translate_dynamic("b😀", str.maketrans({"b": "ba", "😀": 0}))))
+
+
+
+def error_for(replacement):
+    try:
+        print(translate_dynamic("\x00", [replacement]))
+    except (ValueError, TypeError) as error:
+        print(type(error).__name__, str(error))
+
+
+for replacement in (-1, 0x110000):
+    error_for(replacement)
+error_for(4.0)

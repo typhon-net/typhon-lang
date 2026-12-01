@@ -1,0 +1,11 @@
+'caf\udcc3' 4
+'\udca9\x00\udcff\r\n' 9
+'caf\udcc3\udca9\x00\udcff' 16
+0 True
+True True
+8191 8191
+True
+8 7
+True
+ascii 2 4 ordinal not in range(128)
+True

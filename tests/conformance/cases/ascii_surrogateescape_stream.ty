@@ -1,0 +1,30 @@
+import io
+
+raw = b"caf\xc3\xa9\x00\xff"
+content = raw + b"\r\n" + raw
+buffer = io.BytesIO(content)
+reader = io.TextIOWrapper(buffer, encoding="ASCII", errors="surrogateescape", newline="")
+print(repr(reader.read(4)), reader.tell())
+print(repr(reader.readline()), reader.tell())
+print(repr(reader.read()), reader.tell())
+print(reader.seek(0), reader.read().encode("ascii", "surrogateescape") == content)
+print(reader.detach() is buffer, not buffer.closed)
+
+larger = raw * 1500
+reader = io.TextIOWrapper(io.BytesIO(larger), encoding="us-ascii", errors="surrogateescape", newline="\n")
+print(len(reader.read(8191)), reader.tell())
+print(reader.read().encode("ascii", "surrogateescape") == larger[8191:])
+reader.close()
+
+buffer = io.BytesIO()
+writer = io.TextIOWrapper(buffer, encoding="ascii", errors="surrogateescape", newline="\r\n")
+text = raw.decode("ascii", "surrogateescape")
+print(writer.write(text + "\n"), writer.write(text))
+writer.flush()
+print(buffer.getvalue() == content)
+try:
+    writer.write("x\udc80😀\udc81y")
+except UnicodeEncodeError as error:
+    print(error.encoding, error.start, error.end, error.reason)
+writer.flush()
+print(buffer.getvalue() == content)

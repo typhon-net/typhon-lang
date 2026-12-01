@@ -1,0 +1,6 @@
+path data/nested/item data
+known path data/alpha/beta
+field tail 0100100029000000000000002a00000000000000 01000000
+mixed 0100020003000400
+iterator 030004000500
+filled prefix 0c00

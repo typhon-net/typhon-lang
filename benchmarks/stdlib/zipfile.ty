@@ -1,0 +1,63 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from io import BytesIO
+import zipfile
+
+
+payload = b"member: alpha beta gamma\x00delta\xff\n" * 4096
+append_payload = b"later\x00member\xff" * 64
+
+
+def archive_bytes(compression: int) -> bytes:
+    target = BytesIO()
+    with zipfile.ZipFile(target, "w", compression) as archive:
+        archive.writestr("folder/payload.bin", payload)
+        archive.writestr("folder/café.txt", "café Δelta")
+    return target.getvalue()
+
+
+stored = archive_bytes(zipfile.ZIP_STORED)
+deflated = archive_bytes(zipfile.ZIP_DEFLATED)
+
+
+def read_entry(data: bytes) -> bytes:
+    with zipfile.ZipFile(BytesIO(data), "r") as archive:
+        return archive.read("folder/payload.bin")
+
+
+def append_and_read() -> bytes:
+    target = BytesIO(deflated)
+    with zipfile.ZipFile(target, "a", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("folder/append.bin", append_payload)
+    with zipfile.ZipFile(target, "r") as archive:
+        return archive.read("folder/append.bin")
+
+
+def verify(case: str) -> str:
+    if case == "read-stored":
+        data = read_entry(stored)
+        return repr((len(data), data == payload))
+    if case == "read-deflated":
+        data = read_entry(deflated)
+        return repr((len(data), data == payload))
+    if case == "append":
+        data = append_and_read()
+        return repr((len(data), data == append_payload))
+    with zipfile.ZipFile(BytesIO(deflated), "r") as archive:
+        return repr(archive.namelist())
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    for _ in range(repetitions):
+        if case == "read-stored":
+            checksum += len(read_entry(stored))
+        elif case == "read-deflated":
+            checksum += len(read_entry(deflated))
+        elif case == "append":
+            checksum += len(append_and_read())
+        else:
+            with zipfile.ZipFile(BytesIO(deflated), "r") as archive:
+                checksum += len(archive.namelist())
+    return checksum

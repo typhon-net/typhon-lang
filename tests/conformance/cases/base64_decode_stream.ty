@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import base64
+import io
+
+encoded = io.BytesIO(b'TQ==\nTWE=\n\nTWFu')
+decoded = io.BytesIO()
+print(base64.decode(encoded, decoded), decoded.getvalue(), encoded.closed, decoded.closed)
+
+class Reader:
+    def __init__(self):
+        self.lines = [b'TQ==\n', b'TWE=\n', b'']
+    def readline(self):
+        return self.lines.pop(0)
+
+class Writer:
+    def __init__(self):
+        self.chunks = []
+    def write(self, data: bytes):
+        self.chunks.append(data)
+
+writer = Writer()
+base64.decode(Reader(), writer)
+print(writer.chunks)

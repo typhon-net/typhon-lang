@@ -1,0 +1,23 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from urllib.parse import urlparse, urlsplit
+
+
+for value in ["", "?x", "#y", "//", "http:", "http://", "http://?x#",
+              "https:///a/../p;?q=#", "pkg+v2:/x;y", "bad@name:9/a",
+              "\x00 \tH\rT\nTPS://a:b@[2001:DB8::1%Zone]:8443/p;q?v#",
+              "https://Example.test/a\\b/%2e%2E/a/../b//c?",
+              "https://éxample.test:443/a;p/b;q?x=#"]:
+    result = urlsplit(value, missing_as_none=True)
+    print(tuple(result), result.geturl())
+    print(tuple(urlparse(value, missing_as_none=True)))
+
+print(tuple(urlsplit("relative/path", scheme=" \thTtPs\n ")))
+print(tuple(urlsplit("https://a/b#x?y", allow_fragments=False, missing_as_none=True)))
+print(tuple(urlsplit(b"HTTP://Example.test:80/a%2fb?x=#", missing_as_none=True)))
+for malformed in ["http://[broken]", "http://[127.0.0.1]", "http://example.test：80"]:
+    try:
+        urlsplit(malformed)
+    except ValueError as error:
+        print(type(error).__name__)

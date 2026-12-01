@@ -1,0 +1,21 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import base64
+import binascii
+
+for data in (b'', b'\xfb', b'\xff\xff', b'\xfb\xff\xff', b'\xfb\xff\x00\xff'):
+    print(base64.urlsafe_b64encode(data), base64.urlsafe_b64encode(data, padded=False))
+
+print(base64.urlsafe_b64encode(bytearray(b'\xfb\xff')))
+print(base64.urlsafe_b64encode(memoryview(b'\x00\xff\xff')[1:]))
+
+data = bytes(range(256)) * 3 + b'\xfb'
+alphabet = binascii.URLSAFE_BASE64_ALPHABET
+for columns in (0, 1, 4, 5, 76, 257, 1028):
+    for newline in (False, True):
+        encoded = binascii.b2a_base64(data, wrapcol=columns, newline=newline, alphabet=alphabet)
+        print(columns, newline, len(encoded), binascii.crc32(encoded), encoded[-8:])
+print(binascii.b2a_base64(b'', alphabet=alphabet))
+print(binascii.b2a_base64(b'', newline=False, alphabet=alphabet))
+print(base64.b64encode(b'\xfb\xff\xfb\xff', altchars=b'!*', wrapcol=4))

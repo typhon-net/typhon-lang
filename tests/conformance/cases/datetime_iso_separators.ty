@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""ISO datetime separators are a single Unicode code point and require a time."""
+
+from datetime import date, datetime, time
+
+for text in [
+    "2024-02-29",
+    "20240229",
+    "2024-W09",
+    "2024W094",
+    "2024-02-29T",
+    "20240229 ",
+    "2024-W09-4💻",
+    "2024-02-29💻12:34:56.123456Z",
+    "20240229💻12:34:56",
+    "2024-W09-4💻12:34:56+05:30",
+    "2024W094💻12:34:56",
+    "2024-W09💻12:34:56",
+    "2024W09💻12:34:56",
+    "2024-02-29Δ12:34:56",
+    "2024-02-29💻Δ12:34:56",
+]:
+    try:
+        print(datetime.fromisoformat(text).isoformat())
+    except ValueError as error:
+        print(error)
+
+print(date.fromisoformat("2024W094").isoformat())
+for clock in ["T123456,12345699-052015.5", "24:00", "T12:3", "T", "T💻"]:
+    try:
+        print(time.fromisoformat(clock).isoformat())
+    except ValueError as error:
+        print(error)

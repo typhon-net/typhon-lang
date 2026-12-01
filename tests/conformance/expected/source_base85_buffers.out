@@ -1,0 +1,37 @@
+a85decode b'\x00'
+argument should be bytes, buffer or ASCII string, not 'NoneType'
+argument should be bytes, buffer or ASCII string, not 'list'
+argument should be bytes, buffer or ASCII string, not 'memoryview'
+a bytes-like object is required, not 'NoneType'
+a bytes-like object is required, not 'list'
+memoryview: underlying buffer is not C-contiguous
+b85decode b'\x00'
+argument should be bytes, buffer or ASCII string, not 'NoneType'
+argument should be bytes, buffer or ASCII string, not 'list'
+argument should be bytes, buffer or ASCII string, not 'memoryview'
+a bytes-like object is required, not 'NoneType'
+a bytes-like object is required, not 'list'
+memoryview: underlying buffer is not C-contiguous
+z85decode b'\x00'
+argument should be bytes, buffer or ASCII string, not 'NoneType'
+argument should be bytes, buffer or ASCII string, not 'list'
+argument should be bytes, buffer or ASCII string, not 'memoryview'
+a bytes-like object is required, not 'NoneType'
+a bytes-like object is required, not 'list'
+memoryview: underlying buffer is not C-contiguous
+a85encode b'GQ'
+a bytes-like object is required, not 'int'
+a bytes-like object is required, not 'NoneType'
+a bytes-like object is required, not 'list'
+memoryview: underlying buffer is not C-contiguous
+b85encode b'cm'
+a bytes-like object is required, not 'int'
+a bytes-like object is required, not 'NoneType'
+a bytes-like object is required, not 'list'
+memoryview: underlying buffer is not C-contiguous
+z85encode b'CM'
+a bytes-like object is required, not 'int'
+a bytes-like object is required, not 'NoneType'
+a bytes-like object is required, not 'list'
+memoryview: underlying buffer is not C-contiguous
+b'    '

@@ -1,0 +1,32 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""Reassigning a classmethod's receiver starts from the actual class argument."""
+
+
+def replacement() -> str:
+    return "replacement"
+
+
+class Base:
+    @classmethod
+    def allocate(cls, fallback: bool):
+        before = cls.__name__
+        if fallback:
+            cls = Base
+        return before, type(cls()).__name__
+
+    @classmethod
+    def call(cls, change: bool):
+        if change:
+            cls = replacement
+        return cls()
+
+
+class Child(Base):
+    pass
+
+
+print(Child.allocate(False), Child.allocate(True))
+print(Base.allocate(False), Base.allocate(True))
+print(type(Child.call(False)).__name__, Child.call(True))

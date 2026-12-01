@@ -1,0 +1,5 @@
+('default', [('flag', True)])
+('alias', [('limit', 4)])
+('spread', [('flag', False)])
+('mixed', [('left', 1), ('right', 2)])
+('direct', [('value', 3)])

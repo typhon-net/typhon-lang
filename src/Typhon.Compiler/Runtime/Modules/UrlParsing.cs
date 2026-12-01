@@ -75,20 +75,31 @@ namespace Typhon.Stdlib
                 return (AsText(url) ?? "", AsText(scheme), binary);
             }
 
-            static string WithoutLineControls(string text) => text.Replace("\t", "").Replace("\r", "").Replace("\n", "");
+            static string WithoutLineControls(string text) => text.AsSpan().IndexOfAny('\t', '\r', '\n') < 0
+                ? text : text.Replace("\t", "").Replace("\r", "").Replace("\n", "");
 
-            static string? Cut(ref string text, char separator, int start = 0)
+            static string? Cut(ref ReadOnlySpan<char> text, char separator, int start = 0)
             {
-                int index = text.IndexOf(separator, start);
+                int index = text[start..].IndexOf(separator);
                 if (index < 0) return null;
-                string tail = text[(index + 1)..];
+                index += start;
+                string tail = text[(index + 1)..].ToString();
                 text = text[..index];
                 return tail;
             }
 
-            static UrlParts ParseUrl(string path, string? scheme, bool allowFragments, bool keepEmpty, bool splitParams)
+            static string? Cut(ref string text, char separator)
             {
-                path = WithoutLineControls(path.TrimStart(ControlAndSpace));
+                ReadOnlySpan<char> span = text;
+                string? tail = Cut(ref span, separator);
+                if (tail != null) text = span.ToString();
+                return tail;
+            }
+
+            static UrlParts ParseUrl(string url, string? scheme, bool allowFragments, bool keepEmpty, bool splitParams)
+            {
+                string normalized = WithoutLineControls(url.TrimStart(ControlAndSpace));
+                ReadOnlySpan<char> path = normalized;
                 if (scheme != null) scheme = WithoutLineControls(scheme.Trim(ControlAndSpace));
                 int colon = path.IndexOf(':');
                 if (colon > 0 && char.IsAsciiLetter(path[0]))
@@ -98,7 +109,7 @@ namespace Typhon.Stdlib
                         validScheme = char.IsAsciiLetterOrDigit(path[i]) || path[i] is '+' or '-' or '.';
                     if (validScheme)
                     {
-                        scheme = path[..colon].ToLowerInvariant();
+                        scheme = path[..colon].ToString().ToLowerInvariant();
                         path = path[(colon + 1)..];
                     }
                 }
@@ -106,9 +117,9 @@ namespace Typhon.Stdlib
                 string? authority = null;
                 if (path.StartsWith("//", StringComparison.Ordinal))
                 {
-                    int delimiter = path.IndexOfAny(AuthoritySeparators, 2);
-                    if (delimiter < 0) delimiter = path.Length;
-                    authority = path[2..delimiter];
+                    int delimiter = path[2..].IndexOfAny(AuthoritySeparators);
+                    delimiter = delimiter < 0 ? path.Length : delimiter + 2;
+                    authority = path[2..delimiter].ToString();
                     path = path[delimiter..];
                     CheckAuthority(authority);
                 }
@@ -117,7 +128,8 @@ namespace Typhon.Stdlib
                 string? query = Cut(ref path, '?');
                 string? parameters = splitParams && uses_params.Contains(scheme ?? "")
                     ? Cut(ref path, ';', path.LastIndexOf('/') + 1) : null;
-                return new UrlParts(scheme, authority, path, parameters, query, fragment, keepEmpty);
+                return new UrlParts(scheme, authority, path.Length == normalized.Length ? normalized : path.ToString(),
+                    parameters, query, fragment, keepEmpty);
             }
 
             static (string? UserInfo, string HostAndPort) AuthorityParts(string value)
@@ -154,7 +166,7 @@ namespace Typhon.Stdlib
                     }
                 }
 
-                if (authority.All(char.IsAscii)) return;
+                if (Ascii.IsValid(authority)) return;
                 string plain = authority.Replace("@", "").Replace(":", "").Replace("#", "").Replace("?", "");
                 if (plain.Normalize(NormalizationForm.FormKC).IndexOfAny(NormalizedDelimiters) >= 0)
                     throw new ArgumentException($"netloc '{authority}' contains invalid characters under NFKC normalization");

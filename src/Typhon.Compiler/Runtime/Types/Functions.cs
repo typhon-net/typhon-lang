@@ -829,15 +829,17 @@ namespace Typhon.Runtime
             var d = new Dictionary<string, object?>();
             foreach (var s in spreads)
             {
-                if (s is IDictionary nd) { foreach (DictionaryEntry e in nd) d[(string)e.Key] = e.Value; }
+                if (s is IDictionary nd) { foreach (DictionaryEntry e in nd) AddKeyword((string)e.Key, e.Value); }
                 else if (s != null) throw new InvalidCastException($"argument after ** must be a mapping, not {s.GetType().Name}");
             }
-            foreach (var (k, v) in named)
-            {
-                if (d.ContainsKey(k)) throw new ArgumentException($"got multiple values for keyword argument '{k}'");
-                d[k] = v;
-            }
+            foreach (var (k, v) in named) AddKeyword(k, v);
             return d;
+
+            void AddKeyword(string name, object? value)
+            {
+                if (!d.TryAdd(name, value))
+                    throw new InvalidCastException($"got multiple values for keyword argument '{name}'");
+            }
         }
 
         static PyBoundMethod? ByteSequenceFactory(Type type) => type == typeof(PyByteArray)

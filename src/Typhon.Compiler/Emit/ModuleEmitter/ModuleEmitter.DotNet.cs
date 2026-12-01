@@ -217,6 +217,25 @@ namespace Typhon.Compiler.Emit
             return narrowTo;
         }
 
+        /// <summary>A late-bound native argument can use Python's index protocol when all applicable overloads require the same integer type.</summary>
+        static string NativeIntegerParameter(IReadOnlyList<Semantics.MemberSig> overloads, List<Arg> args, Arg argument, int position)
+        {
+            int positional = args.Count(arg => arg.Name == null && !arg.Star && !arg.DoubleStar);
+            var named = args.Where(arg => arg.Name != null).Select(arg => arg.Name).ToList();
+            string type = null;
+            foreach (var overload in overloads)
+            {
+                if (!Applicable(overload, positional, named)) continue;
+                var parameter = argument.Name == null ? ParamAt(overload, position) :
+                    overload.Parameters.FirstOrDefault(p => p.Name == argument.Name);
+                if (parameter?.BigNarrowTo is not string target || parameter.BigAccepts ||
+                    parameter.GenericType != target || !(IsIntegral(target) || target == "ulong") ||
+                    type != null && target != type) return null;
+                type = target;
+            }
+            return type;
+        }
+
         /// <summary>Big-int mode: does some applicable overload take exactly a BigInteger at this argument's position?</summary>
         bool BigOverloadAt(IReadOnlyList<Semantics.MemberSig> overloads, List<Arg> args, Arg a, int argPos)
         {

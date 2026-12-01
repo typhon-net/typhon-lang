@@ -1,0 +1,76 @@
+import io
+import pickle
+import tempfile
+
+
+payload = b"frame\x00\xffdata\n" * 8192
+prefix = b"head"
+sink = io.BytesIO(prefix)
+sink.seek(0, 2)
+pickle.dump(payload, sink, protocol=5)
+pickle.dump({"value": 31}, sink, protocol=4)
+sink.seek(0)
+print(sink.read(4) == prefix, prefix == b"head")
+print(pickle.load(sink) == payload, pickle.load(sink), sink.read() == b"", sink.closed)
+
+with tempfile.TemporaryFile("w+b", buffering=0) as file:
+    pickle.dump(payload, file, protocol=5)
+    file.seek(0)
+    print(pickle.load(file) == payload, file.read() == b"", file.closed)
+
+
+class Recorder:
+    def __init__(self):
+        self.chunks: list[bytes] = []
+
+    def write(self, data: bytes) -> int:
+        self.chunks.append(data)
+        return len(data)
+
+
+class RecordingIO(io.BytesIO):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def write(self, data: bytes) -> int:
+        self.calls += 1
+        return super().write(data)
+
+
+recorder = Recorder()
+pickle.dump(payload, recorder, protocol=5)
+old_chunks = len(recorder.chunks)
+pickle.dump(b"new", recorder, protocol=5)
+first = b"".join(recorder.chunks[:old_chunks])
+second = b"".join(recorder.chunks[old_chunks:])
+print(pickle.loads(first) == payload, pickle.loads(second))
+
+subclass = RecordingIO()
+pickle.dump({"subclass": 2}, subclass, protocol=5)
+print(subclass.calls > 0, pickle.loads(subclass.getvalue()))
+
+overridden = io.BytesIO()
+replacement = Recorder()
+setattr(overridden, "write", replacement.write)
+pickle.dump({"override": 3}, overridden, protocol=5)
+print(overridden.getvalue() == b"", pickle.loads(b"".join(replacement.chunks)))
+
+invalid = io.BytesIO(b"unchanged")
+invalid.seek(2)
+try:
+    pickle.dump(payload, invalid, protocol=6)
+except ValueError:
+    print(invalid.tell(), invalid.getvalue())
+invalid.close()
+try:
+    pickle.dump(payload, invalid, protocol=5)
+except ValueError:
+    print("closed sink")
+
+closed = io.BytesIO(pickle.dumps(41, protocol=4))
+closed.close()
+try:
+    pickle.load(closed)
+except ValueError as error:
+    print(type(error).__name__, error)

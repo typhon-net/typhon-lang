@@ -40,9 +40,24 @@ CASES = {
     "copy": {"shallow-list": 4096, "shallow-dict": 4096, "shallow-set": 4096,
              "deep-tree": 128, "deep-graph": 2048, "copy-hooks": 4096},
     "gzip": {"read-binary": 64, "write-small": 256, "write-large": 64, "append": 128, "write-text": 128},
+    "urllib.parse": {"split-unique": 2048, "split-edges": 2048, "quote-path": 4096,
+                     "quote-safe": 8192, "unquote-utf8": 4096, "unquote-bytes": 4096,
+                     "query-text": 256, "query-bytes": 256, "query-group": 256, "query-limit": 1024},
+    "datetime": {"utc-offsets": 1024, "iso-fractions": 1024, "strptime": 1024, "fold-state": 1024,
+                 "parse-errors": 128, "format": 1024, "arithmetic": 1024,
+                 "to-ordinal": 256, "from-ordinal": 256, "weekday": 256, "iso-calendar": 256,
+                 "from-iso-calendar": 256},
+    "pickle": {"memory-protocols": 96, "file-transport": 24, "shared-cycle": 128, "in-band-buffer": 48},
+    "binascii": {"encode-wrapped": 32, "encode-header": 2048, "decode-flat": 32},
+    "zipfile": {"read-stored": 64, "read-deflated": 64, "append": 64, "member-names": 256},
+    "base64": {"url-token": 8192, "url-buffer": 128, "url-unpadded": 128, "standard-buffer": 128,
+               "altchars": 512, "strict-malformed": 1024, "base16": 128, "base32": 128,
+               "base32hex": 128, "ascii85": 128, "base85": 128, "z85": 128},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 SOURCE_DEPENDENCIES = {"pathlib": ("glob",)}
+# Original urllib.parse uses the Python ipaddress module and its wide integers.
+SOURCE_PREAMBLES = {"urllib.parse": "#:pylib\n# typhon: int=bigint\n"}
 PREPARE_MODULES = {"io", "os", "pathlib"}
 TYPHON_CLOCK = """
 from System import GC
@@ -93,7 +108,7 @@ def entry_source(module, cases, backend):
         if upstream != module:
             source = source.replace(f"import {module}\n", f"import {upstream} as {module}\n", 1)
         selection = ",".join((upstream, *SOURCE_DEPENDENCIES.get(module, ())))
-        source = f"#:pylib-source {selection}\n" + source
+        source = SOURCE_PREAMBLES.get(module, "") + f"#:pylib-source {selection}\n" + source
     python = backend == "cpython"
     clock = PYTHON_CLOCK if python else TYPHON_CLOCK
     timestamp = "perf_counter_ns()" if python else "Stopwatch.GetTimestamp()"

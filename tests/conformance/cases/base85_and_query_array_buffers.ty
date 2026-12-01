@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from array import array
+import binascii
+from urllib.parse import parse_qs, parse_qsl
+
+unsigned = array("B", [255, 120])
+signed = array("b", [-1, 120])
+encoded = binascii.b2a_base85(unsigned)
+print(encoded, binascii.b2a_base85(signed) == encoded)
+print(binascii.b2a_ascii85(signed) == binascii.b2a_ascii85(unsigned))
+print(binascii.b2a_base85(array("H", [0x0101])) == binascii.b2a_base85(b"\x01\x01"))
+print(binascii.a2b_base85(array("b", [48, 32, 48]), ignorechars=array("B", [32])))
+
+unsigned_query = array("B", [120, 61, 43])
+saved = parse_qsl(unsigned_query)
+print(saved, list(unsigned_query))
+unsigned_query[2] = 50
+print(saved, parse_qsl(unsigned_query))
+print(parse_qs(array("b", [120, 61, -1])))
+
+strided = memoryview(array("B", [120, 0, 61, 0, 49, 0]))[::2]
+print(parse_qsl(strided))
+try:
+    binascii.b2a_base85(strided)
+except BufferError as error:
+    print(type(error).__name__, error)
+
+try:
+    binascii.a2b_base85(memoryview(array("b", [48, 0, 48, 0]))[::2])
+except TypeError as error:
+    print(type(error).__name__, error)

@@ -121,31 +121,49 @@ namespace Typhon.Stdlib
             return new PyBytes(output.ToArray());
         }
 
+        static byte[] Base85Data(object? data, bool allowAscii = false)
+        {
+            if (allowAscii && data is string) return DecodeData(data);
+            if (ByteOps.IsBuffer(data))
+            {
+                var view = data as global::memoryview ?? (data as _pickle.PickleBuffer)?.View;
+                if (view == null || view.c_contiguous) return ByteOps.Buffer(data);
+                if (!allowAscii) throw new BufferError("memoryview: underlying buffer is not C-contiguous");
+            }
+
+            string expected = allowAscii ? "argument should be bytes, buffer or ASCII string" : "a bytes-like object is required";
+            throw new InvalidCastException($"{expected}, not '{Builtins.PyTypeName(Builtins.__type_of(data))}'");
+        }
+
+        static byte[] IgnoredBase85Bytes(object? data) =>
+            ReferenceEquals(data, Missing.Value) ? Array.Empty<byte>() : Base85Data(data);
+
         public static PyBytes b2a_base85(object data, [Optional, DefaultParameterValue(false)] bool pad,
             [Optional, DefaultParameterValue(0L)] long wrapcol, [Optional] object? alphabet) =>
-            Wrapped(Encode85(Data(data), SelectAlphabet(alphabet, BASE85_ALPHABET), pad, false, false, false), wrapcol, 5);
+            Wrapped(Encode85(Base85Data(data), SelectAlphabet(alphabet, BASE85_ALPHABET), pad, false, false, false), wrapcol, 5);
 
         public static PyBytes a2b_base85(object data, [Optional] object? alphabet,
             [Optional] object? ignorechars, bool canonical = false) =>
-            Decode85(DecodeData(data), BuildTable(SelectAlphabet(alphabet, BASE85_ALPHABET)), IgnoredBytes(ignorechars),
+            Decode85(Base85Data(data, allowAscii: true), BuildTable(SelectAlphabet(alphabet, BASE85_ALPHABET)), IgnoredBase85Bytes(ignorechars),
                 ascii: false, foldspaces: false, canonical);
 
         public static PyBytes b2a_ascii85(object data, bool foldspaces = false, long wrapcol = 0,
             bool pad = false, bool adobe = false) =>
-            Wrapped(Encode85(Data(data), Ascii85Alphabet, pad, true, foldspaces, adobe), wrapcol, 1, adobe);
+            Wrapped(Encode85(Base85Data(data), Ascii85Alphabet, pad, true, foldspaces, adobe), wrapcol, 1, adobe);
 
         public static PyBytes a2b_ascii85(object data, [Optional, DefaultParameterValue(false)] bool foldspaces,
             [Optional, DefaultParameterValue(false)] bool adobe, [Optional] object? ignorechars,
             bool canonical = false)
         {
-            var bytes = DecodeData(data);
+            var bytes = Base85Data(data, allowAscii: true);
+            var ignored = IgnoredBase85Bytes(ignorechars);
             if (adobe)
             {
                 if (!bytes.AsSpan().EndsWith("~>"u8)) throw new Error("Ascii85 encoded byte sequences must end with b'~>'");
                 int start = bytes.AsSpan().StartsWith("<~"u8) ? 2 : 0;
                 bytes = bytes[start..^2];
             }
-            return Decode85(bytes, Ascii85Table, IgnoredBytes(ignorechars), ascii: true, foldspaces, canonical);
+            return Decode85(bytes, Ascii85Table, ignored, ascii: true, foldspaces, canonical);
         }
 
         static byte[] Encode85(byte[] data, byte[] alphabet, bool pad, bool ascii, bool foldspaces, bool adobe)
@@ -216,11 +234,8 @@ namespace Typhon.Stdlib
             {
                 if (group > uint.MaxValue) throw new Error(ascii ? "Ascii85 overflow" : $"Base85 overflow in hunk starting at byte {start}");
                 if (length == 0) throw new Error(ascii ? "Incomplete Ascii85 group" : "Incomplete Base85 group");
-                if (canonical && ascii && length == 4)
-                {
-                    if (group == 0) throw new Error("Non-canonical encoding, use 'z' for all-zero groups");
-                    if (foldspaces && group == 0x20202020) throw new Error("Non-canonical encoding, use 'y' for all-space groups");
-                }
+                if (canonical && ascii && length == 4 && group == 0)
+                    throw new Error("Non-canonical encoding, use 'z' for all-zero groups");
                 if (canonical && length != 4)
                 {
                     ulong truncated = group & (uint.MaxValue << ((4 - length) * 8));

@@ -596,7 +596,7 @@ namespace Typhon.Compiler.Emit
                     c.Body.Add(new FunctionDef
                     {
                         Name = "__init__",
-                        Params = initializer.Params.Select(parameter => AstClone.Clone(parameter)).ToList(),
+                        Params = initializer.Params.Select(parameter => CopyInitParameter(parameter, reached[0])).ToList(),
                         Body = new List<Stmt> { new ExprStmt { Value = invoke, Line = c.Line, Col = c.Col } },
                         Line = c.Line,
                         Col = c.Col,
@@ -612,13 +612,17 @@ namespace Typhon.Compiler.Emit
             if (own == null)
             {
                 // def __init__(self, <the base class's parameters>): super().__init__(...); then the copied inits
-                var baseInit = primaryNode is ClassDef pc && cx.Mro.TryGetValue(pc, out var pm) ? pm.OfType<ClassDef>().Select(k => k.Body.OfType<FunctionDef>().FirstOrDefault(f => f.Name == "__init__")).FirstOrDefault(f => f != null) : null;
+                (ClassDef Owner, FunctionDef Init) baseSource = primaryNode is ClassDef pc && cx.Mro.TryGetValue(pc, out var pm)
+                    ? pm.OfType<ClassDef>().Select(k => (Owner: k, Init: k.Body.OfType<FunctionDef>().FirstOrDefault(f => f.Name == "__init__")))
+                        .FirstOrDefault(source => source.Init != null)
+                    : default;
+                var baseInit = baseSource.Init;
                 var ps = new List<Param> { new Param { Name = "self", Line = c.Line, Col = c.Col } };
                 var superCall = new CallExpr { Func = new AttributeExpr { Target = new CallExpr { Func = new NameExpr { Id = "super" } }, Name = "__init__" }, Line = c.Line, Col = c.Col };
                 if (baseInit != null)
                     foreach (var bp in baseInit.Params.Skip(1))
                     {
-                        ps.Add(AstClone.Clone(bp));
+                        ps.Add(CopyInitParameter(bp, baseSource.Owner));
                         superCall.Args.Add(bp.Kind == ParamKind.VarArgs ? new Arg { Value = new NameExpr { Id = bp.Name }, Star = true }
                                          : bp.Kind == ParamKind.KwArgs ? new Arg { Value = new NameExpr { Id = bp.Name }, DoubleStar = true }
                                          : new Arg { Value = new NameExpr { Id = bp.Name } });
@@ -635,6 +639,14 @@ namespace Typhon.Compiler.Emit
             // (a super().__init__ that reached a copied class: the base class's constructor runs instead, with no arguments
             // when the copied ones only forward what they get)
             own.Body.InsertRange(idx < 0 ? 0 : idx + 1, calls);
+        }
+
+        static Param CopyInitParameter(Param parameter, ClassDef owner)
+        {
+            var copy = AstClone.Clone(parameter);
+            if (parameter.Default != null)
+                copy.InheritedDefault = parameter.InheritedDefault ?? (owner, parameter);
+            return copy;
         }
 
         static bool CallsSuperInit(FunctionDef f)

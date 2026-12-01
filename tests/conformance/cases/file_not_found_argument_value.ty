@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""A FileNotFoundError message can be an arbitrary Python object."""
+
+
+class Resource:
+    def __init__(self) -> None:
+        self.rendered = 0
+
+    def __str__(self) -> str:
+        self.rendered += 1
+        return "data/member"
+
+    def read(self) -> None:
+        raise FileNotFoundError(self)
+
+
+resource = Resource()
+try:
+    resource.read()
+except FileNotFoundError as error:
+    print(type(error).__name__, len(error.args), error.args[0] is resource, resource.rendered)
+    print(str(error), resource.rendered)
+
+for argument in [None, 7, "missing"]:
+    error = FileNotFoundError(argument)
+    print(error.args, str(error), error.errno, error.filename)
+
+empty = FileNotFoundError()
+print(empty.args, repr(str(empty)), empty.errno, empty.filename)
+known = FileNotFoundError(2, "missing", "member")
+print(known.args, known.errno, known.filename)

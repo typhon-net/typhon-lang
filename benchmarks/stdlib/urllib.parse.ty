@@ -1,0 +1,120 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import urllib.parse
+
+
+urls = [f"HTTPS://u:p@Example{i % 29}.test:{8000 + i % 17}/a/../part/{i}?x={i}&x=2#frag"
+        for i in range(2048)]
+edge_urls = [" \tHTTPS://a:b@[2001:DB8::1%Zone]:8443/a;p?q#f",
+             "http:///p?#", "mailto:user@example.test", "../../../a;b?x",
+             "https://example.test/a\\b//c/../d", "custom:/relative:folder\n/path"]
+path_text = "report / café/東京+a#?%😀" * 8
+safe_text = "folder/part-1/asset_50~.txt" * 8
+percent_text = "%41%c3%a9+%2B%20%C3%A9%F0%9F%98%80%FF%GG%" * 8
+percent_bytes = b"a%00%ff%20+%2bx%GG%0%ok" * 8
+
+
+def verify_url(case: str) -> str:
+    if case == "split-unique":
+        parts = urllib.parse.urlsplit(urls[37])
+        return repr((tuple(parts), parts.username, parts.hostname, parts.port, parts.geturl()))
+    if case == "split-edges":
+        results: list[object] = []
+        for url in edge_urls:
+            results.append(tuple(urllib.parse.urlsplit(url, missing_as_none=True)))
+        results.append(tuple(urllib.parse.urlsplit(b"HTTPS://Ex.test/%f0?x#")))
+        for invalid in ["http://[127.0.0.1]", "https://host：443/path"]:
+            try:
+                urllib.parse.urlsplit(invalid)
+            except ValueError:
+                results.append(("invalid",))
+        return repr(results)
+    if case == "quote-path":
+        return repr((urllib.parse.quote(path_text), urllib.parse.quote("é?#/+", safe=b"/+"),
+                     urllib.parse.quote("é", encoding="ascii", errors="replace"),
+                     urllib.parse.quote_from_bytes(b"\xff%a/a", safe=b"%")))
+    if case == "quote-safe":
+        return urllib.parse.quote(safe_text)
+    if case == "unquote-utf8":
+        return repr((urllib.parse.unquote(percent_text), urllib.parse.unquote("Δ%FFé%GG%"),
+                     urllib.parse.unquote("%E9+%20", encoding="latin-1"),
+                     urllib.parse.unquote("%ED%A0%80", errors="surrogatepass")))
+    if case == "unquote-bytes":
+        return repr(urllib.parse.unquote_to_bytes(percent_bytes))
+    raise ValueError(f"unknown benchmark case {case!r}")
+
+
+
+def workload_url(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "split-unique":
+        for index in range(repetitions):
+            parts = urllib.parse.urlsplit(urls[index % len(urls)])
+            checksum += len(parts.path) + len(parts.netloc or "") + len(parts.hostname or "") + (parts.port or 0)
+    elif case == "split-edges":
+        for index in range(repetitions):
+            parts = urllib.parse.urlsplit(edge_urls[index % len(edge_urls)], missing_as_none=True)
+            checksum += len(parts.path) + len(parts.netloc or "") + len(parts.query or "") + len(parts.fragment or "")
+    elif case == "quote-path":
+        for _ in range(repetitions):
+            checksum += len(urllib.parse.quote(path_text))
+    elif case == "quote-safe":
+        for _ in range(repetitions):
+            checksum += len(urllib.parse.quote(safe_text))
+    elif case == "unquote-utf8":
+        for _ in range(repetitions):
+            checksum += len(urllib.parse.unquote(percent_text))
+    elif case == "unquote-bytes":
+        for _ in range(repetitions):
+            checksum += len(urllib.parse.unquote_to_bytes(percent_bytes))
+    else:
+        raise ValueError(f"unknown benchmark case {case!r}")
+    return checksum
+
+
+text = ("q=red+blue&empty=&Q=%C3%A9&q=%FF&flag&x=%2B%20&bad=%GG&" * 16) + "tail=end"
+binary = (b"x=%FF;X=;x=%20;name=red+blue;%e9=%2B;" * 16) + b"tail=end"
+
+
+def verify_query(case: str) -> str:
+    if case == "query-text":
+        return repr(urllib.parse.parse_qsl(text, keep_blank_values=True))
+    if case == "query-bytes":
+        return repr(urllib.parse.parse_qsl(binary, keep_blank_values=True, separator=b";"))
+    if case == "query-group":
+        return repr(urllib.parse.parse_qs(text, keep_blank_values=True))
+    try:
+        urllib.parse.parse_qsl(text, max_num_fields=5)
+    except ValueError as error:
+        return str(error)
+    return ""
+
+
+def workload_query(case: str, repetitions: int) -> int:
+    checksum = 0
+    for _ in range(repetitions):
+        if case == "query-text":
+            checksum += len(urllib.parse.parse_qsl(text, keep_blank_values=True))
+        elif case == "query-bytes":
+            checksum += len(urllib.parse.parse_qsl(binary, keep_blank_values=True, separator=b";"))
+        elif case == "query-group":
+            checksum += len(urllib.parse.parse_qs(text, keep_blank_values=True))
+        else:
+            try:
+                urllib.parse.parse_qsl(text, max_num_fields=5)
+            except ValueError:
+                checksum += 1
+    return checksum
+
+
+def verify(case: str) -> str:
+    if case.startswith("query-"):
+        return verify_query(case)
+    return verify_url(case)
+
+
+def workload(case: str, repetitions: int) -> int:
+    if case.startswith("query-"):
+        return workload_query(case, repetitions)
+    return workload_url(case, repetitions)

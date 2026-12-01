@@ -1,0 +1,30 @@
+#:pylib-source base64
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import base64
+
+for name, encoded in (("a85decode", b"!!"), ("b85decode", b"00"), ("z85decode", b"00")):
+    decode = getattr(base64, name)
+    print(name, decode(memoryview(encoded)))
+    for data in (None, [48, 48], memoryview(b"0000")[::2]):
+        try:
+            print(decode(data))
+        except TypeError as error:
+            print(str(error))
+    for ignored in (None, [32], memoryview(b"    ")[::2]):
+        try:
+            print(decode(encoded, ignorechars=ignored))
+        except (TypeError, BufferError) as error:
+            print(str(error))
+
+for name in ("a85encode", "b85encode", "z85encode"):
+    encode = getattr(base64, name)
+    print(name, encode(memoryview(b"x")))
+    for data in (1, None, [48], memoryview(b"0000")[::2]):
+        try:
+            print(encode(data))
+        except (TypeError, BufferError) as error:
+            print(str(error))
+
+print(base64.a85decode(b"+<VdL", foldspaces=True, canonical=True))

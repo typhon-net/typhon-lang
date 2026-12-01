@@ -64,9 +64,13 @@ namespace Typhon.Compiler.Emit
             bool customString = body.OfType<FunctionDef>().Any(method => method.Name == "__str__");
             string repr = (tupleType != null || !cls.ExportsIntegerEnumMembers && customRepr)
                 ? ", global::Typhon.Runtime.IPyRepr" : "";
+            bool customTruth = integer && body.OfType<FunctionDef>().Any(method => method.Name == "__bool__" &&
+                method.Params.Count == 1 && !method.IsAsync &&
+                !HasDecorator(method.Decorators, "staticmethod") && !HasDecorator(method.Decorators, "classmethod"));
+            string truth = customTruth ? ", global::Typhon.Runtime.IPyBool" : "";
             string baseType = tupleType != null ? $"{tupleType}, global::Typhon.Runtime.IPyPlainEnum" :
                 flags ? "global::Typhon.Stdlib.@enum.IntFlag" : plain ? "global::Typhon.Stdlib.@enum.Enum" : $"global::Typhon.Runtime.{runtimeClass}";
-            _w.Line($"internal partial class {name} : {baseType}{repr}");
+            _w.Line($"internal partial class {name} : {baseType}{repr}{truth}");
             _w.Open();
             var bases = tupleBasis == null ? new List<Expr>() : new List<Expr> { tupleBasis };
             if (tupleBasis == null) _w.Line($"private {name}() {{ }}");
@@ -196,6 +200,8 @@ namespace Typhon.Compiler.Emit
                 else if (!(statement is FunctionDef || statement is PassStmt || statement is ExprStmt { Value: ConstExpr { Kind: ConstKind.Str } }))
                     Unsupported(statement, $"this statement in a simple {(integer ? "IntEnum" : plain ? "Enum" : "StrEnum")}");
             }
+            if (customTruth)
+                _w.Line("bool global::Typhon.Runtime.IPyBool.__bool__() => (object?)__bool__() is bool value ? value : throw new global::System.InvalidCastException(\"__bool__ should return bool\");");
             if (flags) _w.Line("internal static readonly bool __enum_complete = true;");
             EmitDunderBridges(methods.Where(method => method != allocator).ToList(), context);
             if (Obs != null) Obs.Fields[TypeInference.ClassKey(_m, cls.Name)] = context.FieldTypes;

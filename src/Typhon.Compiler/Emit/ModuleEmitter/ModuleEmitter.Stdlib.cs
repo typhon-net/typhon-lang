@@ -213,7 +213,7 @@ namespace Typhon.Compiler.Emit
         /// </summary>
         List<string> StructItemTypes(Expr format)
         {
-            if (!(format is ConstExpr fc && fc.Kind == ConstKind.Str)) return null;
+            if (!(format is ConstExpr fc && (fc.Kind == ConstKind.Str || fc.Kind == ConstKind.Bytes))) return null;
             string f = fc.Str;
             int i = f.Length > 0 && "@=<>!".IndexOf(f[0]) >= 0 ? 1 : 0;
             var types = new List<string>();
@@ -224,6 +224,8 @@ namespace Typhon.Compiler.Emit
                 int count = 1;
                 if (char.IsDigit(ch)) { count = 0; while (i < f.Length && char.IsDigit(f[i])) count = count * 10 + (f[i++] - '0'); if (i >= f.Length) return null; ch = f[i]; }
                 i++;
+                // Unsigned 64-bit byte records may exceed the default integer width.
+                if (fc.Kind == ConstKind.Bytes && IntT == "long" && "LQNP".IndexOf(ch) >= 0) return null;
                 string t;
                 switch (ch)
                 {

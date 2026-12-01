@@ -1,0 +1,86 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+import os
+import tempfile
+import warnings
+import zipfile
+
+
+archive = io.BytesIO()
+with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
+    writer.writestr("café.txt", b"first")
+    writer.writestr("folder/", b"")
+with zipfile.ZipFile(archive) as reader:
+    print(reader.namelist(), reader.read("café.txt"), reader.read("folder/"))
+    try:
+        reader.read("missing")
+    except KeyError as error:
+        print(type(error).__name__, str(error))
+try:
+    reader.read("café.txt")
+except ValueError as error:
+    print(type(error).__name__, str(error))
+print("borrowed", archive.closed)
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)
+    with zipfile.ZipFile(archive, "a") as appended:
+        appended.writestr("café.txt", b"second")
+        appended.writestr("folder/b.txt", "bytes and text")
+with zipfile.ZipFile(archive, "r") as reader:
+    print(reader.namelist(), reader.read("café.txt"), reader.read("folder/b.txt"))
+
+# One stored member with the UTF-8 flag clear and 0x82 in its CP437 name.
+legacy = bytes.fromhex(
+    "504b030414000000000000002158ffab6359090000000900000008000000"
+    "638266652e747874636f64652070616765504b0102140314000000000000"
+    "002158ffab63590900000009000000080000000000000000000000800100"
+    "000000638266652e747874504b05060000000001000100360000002f0000"
+    "000000"
+)
+with zipfile.ZipFile(io.BytesIO(legacy), "r") as reader:
+    print(reader.namelist(), reader.read("céfe.txt"))
+
+legacy_update = io.BytesIO(legacy)
+with zipfile.ZipFile(legacy_update, "a") as writer:
+    print(writer.namelist(), writer.read("céfe.txt"))
+    writer.writestr("東京.txt", b"new entry")
+with zipfile.ZipFile(legacy_update, "r") as reader:
+    print(reader.namelist(), reader.read("céfe.txt"), reader.read("東京.txt"))
+
+corrupt = legacy.replace(b"code page", b"code rage")
+try:
+    with zipfile.ZipFile(io.BytesIO(corrupt), "r") as reader:
+        reader.read("céfe.txt")
+except zipfile.BadZipFile as error:
+    print(type(error).__name__, str(error))
+
+prefix = io.BytesIO(b"not an archive yet\x00")
+with zipfile.ZipFile(prefix, "a") as writer:
+    writer.writestr("entry", b"contents")
+print("prefix", prefix.getvalue().startswith(b"not an archive yet\x00"))
+with zipfile.ZipFile(prefix) as reader:
+    print(reader.read("entry"))
+
+try:
+    zipfile.ZipFile(io.BytesIO(b"not a zip archive"))
+except zipfile.BadZipFile as error:
+    print(type(error).__name__, str(error))
+
+with tempfile.TemporaryDirectory() as directory:
+    path = os.path.join(directory, "archive.zip")
+    with zipfile.ZipFile(path, "a") as writer:
+        writer.writestr("first", "created")
+    with zipfile.ZipFile(path, "a") as writer:
+        writer.writestr("second", "appended")
+    with zipfile.ZipFile(path, "r") as reader:
+        print(reader.namelist(), reader.read("first"), reader.read("second"))
+    os.remove(path)
+    with zipfile.ZipFile(path, "x") as writer:
+        writer.writestr("only", b"exclusive")
+    try:
+        zipfile.ZipFile(path, "x")
+    except FileExistsError:
+        print("exclusive open refused")

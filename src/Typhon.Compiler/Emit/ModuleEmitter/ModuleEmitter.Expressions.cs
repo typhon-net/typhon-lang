@@ -344,15 +344,22 @@ namespace Typhon.Compiler.Emit
                     continue;
                 }
                 string code = EmitExpr(p.Expr);
+                string conversion = p.Conversion switch
+                {
+                    'r' => Rt("repr"),
+                    's' => Rt("str"),
+                    'a' => Rt("ascii"),
+                    _ => null,
+                };
+                if (conversion != null) code = $"{conversion}({code})";
                 string hole;
                 if (p.FormatSpec != null)
                 {
                     // (a spec with replacement fields of its own is built when the string is: f"{x:>{width}}")
                     string spec = p.SpecParts != null ? EmitFString(new FStringExpr { Parts = p.SpecParts, Line = f.Line, Col = f.Col }) : CsString(p.FormatSpec);
                     hole = $"{Rt("format")}({code}, {spec})";
-                    if (p.Conversion == 'r') hole = $"{Rt("format")}({Rt("repr")}({code}), {spec})";
                 }
-                else hole = p.Conversion == 'r' ? $"{Rt("repr")}({code})" : $"{Rt("str")}({code})";
+                else hole = conversion == null ? $"{Rt("str")}({code})" : code;
                 // A fully qualified helper begins with global::, which an interpolation would parse as a format separator.
                 sb.Append("{(").Append(hole).Append(")}");
             }

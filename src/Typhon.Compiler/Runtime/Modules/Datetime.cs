@@ -35,83 +35,80 @@ namespace Typhon.Runtime
         internal static readonly string[] DayName = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
         internal static readonly string[] MonthAbbr = { "", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
         internal static readonly string[] MonthName = { "", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
-        static readonly int[] DaysIn = { 0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
         static readonly int[] DaysBefore = { 0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
         internal const long MaxOrdinal = 3652059; // date.max.toordinal()
         internal const long UsPerSecond = 1000000, UsPerDay = 86400L * 1000000;
-        const long DI400Y = 146097, DI100Y = 36524, DI4Y = 1461;
+        const long DaysPerGregorianCycle = 146097;
 
         // ── calendar (proleptic Gregorian, day 1 = 0001-01-01) ──
 
-        internal static bool IsLeap(long y) => y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-        internal static long DaysInMonth(long y, long m) => m == 2 && IsLeap(y) ? 29 : DaysIn[m];
-        static long DaysBeforeYear(long y) { y -= 1; return y * 365 + y / 4 - y / 100 + y / 400; }
-        static long DaysBeforeMonth(long y, long m) => DaysBefore[m] + (m > 2 && IsLeap(y) ? 1 : 0);
-        internal static long ToOrdinal(long y, long m, long d) => DaysBeforeYear(y) + DaysBeforeMonth(y, m) + d;
-        internal static long DayOfYear(long y, long m, long d) => DaysBeforeMonth(y, m) + d;
+        internal static DateOnly GregorianDate(long year, long month, long day) => new((int)year, (int)month, (int)day);
+
+        internal static bool IsLeap(long year) => year is >= 1 and <= 9999
+            ? DateTime.IsLeapYear((int)year)
+            : DateTime.IsLeapYear((int)FloorMod(year, 400) + 400);
+
+        internal static long ToOrdinal(long year, long month, long day)
+        {
+            if (year is >= 1 and <= 9999)
+                return GregorianDate(year, month, day).DayNumber + 1L;
+            // strptime can calculate a week relative to the year before date.min.
+            long prior = year - 1;
+            return prior * 365 + prior / 4 - prior / 100 + prior / 400
+                + DaysBefore[month] + (month > 2 && IsLeap(year) ? 1 : 0) + day;
+        }
 
         internal static (long Year, long Month, long Day) FromOrdinal(long n)
         {
-            n -= 1;
-            long n400 = FloorDiv(n, DI400Y); n = FloorMod(n, DI400Y);
-            long year = n400 * 400 + 1;
-            long n100 = n / DI100Y; n %= DI100Y;
-            long n4 = n / DI4Y; n %= DI4Y;
-            long n1 = n / 365; n %= 365;
-            year += n100 * 100 + n4 * 4 + n1;
-            if (n1 == 4 || n100 == 4) return (year - 1, 12, 31);
-            bool leap = n1 == 3 && (n4 != 24 || n100 == 3);
-            long month = (n + 50) >> 5;
-            long preceding = DaysBefore[month] + (month > 2 && leap ? 1 : 0);
-            if (preceding > n) { month -= 1; preceding -= DaysIn[month] + (month == 2 && leap ? 1 : 0); }
-            return (year, month, n - preceding + 1);
-        }
-
-        /// <summary>The ordinal of the Monday that starts ISO week 1 of the year.</summary>
-        internal static long IsoWeek1Monday(long year)
-        {
-            long firstday = ToOrdinal(year, 1, 1);
-            long firstweekday = (firstday + 6) % 7;
-            long monday = firstday - firstweekday;
-            return firstweekday > 3 ? monday + 7 : monday;
-        }
-
-        internal static (long Year, long Week, long Weekday) IsoCalendar(long y, long m, long d)
-        {
-            long year = y, week1monday = IsoWeek1Monday(year), today = ToOrdinal(y, m, d);
-            long week = FloorDiv(today - week1monday, 7), day = FloorMod(today - week1monday, 7);
-            if (week < 0)
+            long yearOffset = 0;
+            if (n < 1 || n > MaxOrdinal)
             {
-                year -= 1;
-                week1monday = IsoWeek1Monday(year);
-                week = FloorDiv(today - week1monday, 7); day = FloorMod(today - week1monday, 7);
+                // The proleptic Gregorian calendar repeats every 400 years.
+                // Use a supported cycle to resolve dates outside DateOnly's range.
+                yearOffset = FloorDiv(n - 1, DaysPerGregorianCycle) * 400;
+                n = FloorMod(n - 1, DaysPerGregorianCycle) + 1;
             }
-            else if (week >= 52 && today >= IsoWeek1Monday(year + 1)) { year += 1; week = 0; }
-            return (year, week + 1, day + 1);
+            var (year, month, day) = DateOnly.FromDayNumber((int)n - 1);
+            return (year + yearOffset, month, day);
         }
+
+        internal static long IsoWeekday(DateOnly date)
+        {
+            var day = date.DayOfWeek;
+            return day == DayOfWeek.Sunday ? 7 : (int)day;
+        }
+
+        internal static (long Year, long Week, long Weekday) IsoCalendar(DateOnly date) =>
+            (ISOWeek.GetYear(date), ISOWeek.GetWeekOfYear(date), IsoWeekday(date));
 
         internal static (long, long, long) IsoToGregorian(long year, long week, long day)
         {
-            if (year < 1 || year > 9999) throw new ArgumentException($"Year is out of range: {year}");
-            if (week <= 0 || week >= 53)
-            {
-                bool outOfRange = true;
-                if (week == 53)
-                {
-                    long firstWeekday = ToOrdinal(year, 1, 1) % 7;
-                    if (firstWeekday == 4 || firstWeekday == 3 && IsLeap(year)) outOfRange = false;
-                }
-                if (outOfRange) throw new ArgumentException($"Invalid week: {week}");
-            }
-            if (day <= 0 || day >= 8) throw new ArgumentException($"Invalid weekday: {day} (range is [1, 7])");
-            return FromOrdinal(IsoWeek1Monday(year) + (week - 1) * 7 + (day - 1));
+            CheckYear(year);
+            if (week < 1 || week > 53 || week == 53 && ISOWeek.GetWeeksInYear((int)year) != 53)
+                throw new ArgumentException($"Invalid week: {week}");
+            if (day < 1 || day > 7)
+                throw new ArgumentException($"Invalid weekday: {day} (range is [1, 7])");
+            // A week whose Monday is representable can end past DateOnly.MaxValue.
+            var monday = ISOWeek.ToDateOnly((int)year, (int)week, DayOfWeek.Monday);
+            return FromOrdinal(monday.DayNumber + day);
+        }
+
+        internal static void CheckCalendarInt(long value)
+        {
+            if (value < int.MinValue || value > int.MaxValue)
+                throw new OverflowException("Python int too large to convert to C int");
+        }
+
+        static void CheckYear(long year)
+        {
+            if (year < 1 || year > 9999) throw new ArgumentException($"year must be in 1..9999, not {year}");
         }
 
         internal static void CheckDate(long y, long m, long d)
         {
-            if (y < 1 || y > 9999) throw new ArgumentException($"year must be in 1..9999, not {y}");
+            CheckYear(y);
             if (m < 1 || m > 12) throw new ArgumentException($"month must be in 1..12, not {m}");
-            long dim = DaysInMonth(y, m);
+            long dim = DateTime.DaysInMonth((int)y, (int)m);
             if (d < 1 || d > dim) throw new ArgumentException($"day {d} must be in range 1..{dim} for month {m} in year {y}");
         }
 
@@ -236,10 +233,10 @@ namespace Typhon.Runtime
         internal static string Strftime(string fmt, long y, long mo, long d, long H, long Mi, long S, long us, timedelta? off, string? tzname)
         {
             var sb = new StringBuilder();
-            long ordinal = ToOrdinal(y, mo, d);
-            long wd = (ordinal + 6) % 7;            // Monday = 0
-            long wdSun = (wd + 1) % 7;              // Sunday = 0 (%w)
-            long yday = DayOfYear(y, mo, d) - 1;    // 0-based
+            var date = GregorianDate(y, mo, d);
+            long wdSun = (int)date.DayOfWeek;       // Sunday = 0 (%w)
+            long wd = wdSun == 0 ? 6 : wdSun - 1;   // Monday = 0
+            long yday = date.DayOfYear - 1;         // 0-based
             for (int i = 0; i < fmt.Length; i++)
             {
                 char c = fmt[i];
@@ -273,9 +270,9 @@ namespace Typhon.Runtime
                     case 'y': N(y % 100, 2); break;
                     case 'Y': N(y, 4); break;
                     case 'C': N(y / 100, 2); break;
-                    case 'G': N(IsoCalendar(y, mo, d).Year, 4); break;
-                    case 'g': N(IsoCalendar(y, mo, d).Year % 100, 2); break;
-                    case 'V': N(IsoCalendar(y, mo, d).Week, 2); break;
+                    case 'G': N(ISOWeek.GetYear(date), 4); break;
+                    case 'g': N(ISOWeek.GetYear(date) % 100, 2); break;
+                    case 'V': N(ISOWeek.GetWeekOfYear(date), 2); break;
                     case 'H': N(H, 2); break;
                     case 'k': N(H, 2, ' '); break;
                     case 'I': N(h12, 2); break;
@@ -373,7 +370,7 @@ namespace Typhon.Runtime
         // ── ISO 8601 parsing (fromisoformat) ──
 
         static bool IsDigit(char c) => c >= '0' && c <= '9';
-        static long Digits(string s, int pos, int n)
+        static long Digits(ReadOnlySpan<char> s, int pos, int n)
         {
             if (pos + n > s.Length) throw new FormatException();
             long v = 0;
@@ -382,7 +379,7 @@ namespace Typhon.Runtime
         }
 
         /// <summary>Where the date part of an ISO datetime string ends (CPython's _find_isoformat_datetime_separator).</summary>
-        internal static int IsoDateEnd(string s)
+        internal static int IsoDateEnd(ReadOnlySpan<char> s)
         {
             int n = s.Length;
             if (n == 7) return 7;
@@ -412,7 +409,7 @@ namespace Typhon.Runtime
         }
 
         /// <summary>YYYY-MM-DD, YYYYMMDD, YYYY-Www[-D], YYYYWww[D] → year, month, day (not yet range-checked).</summary>
-        internal static (long, long, long) ParseIsoDate(string s)
+        internal static (long, long, long) ParseIsoDate(ReadOnlySpan<char> s)
         {
             if (s.Length != 7 && s.Length != 8 && s.Length != 10) throw new FormatException();
             long year = Digits(s, 0, 4);
@@ -445,9 +442,9 @@ namespace Typhon.Runtime
         }
 
         /// <summary>HH[:?MM[:?SS[{.,}fff[fff]]]] → hour, minute, second, microsecond.</summary>
-        static long[] ParseHhMmSsFf(string s)
+        static (long Hour, long Minute, long Second, long Microsecond) ParseHhMmSsFf(ReadOnlySpan<char> s)
         {
-            var comps = new long[4];
+            Span<long> comps = stackalloc long[3] { 0, 0, 0 };
             int pos = 0, n = s.Length;
             bool hasSep = false;
             for (int comp = 0; comp < 3; comp++)
@@ -461,6 +458,7 @@ namespace Typhon.Runtime
                 if (hasSep && next != ':') throw new FormatException();
                 pos += hasSep ? 1 : 0;
             }
+            long fraction = 0;
             if (pos < n)
             {
                 if (s[pos] != '.' && s[pos] != ',') throw new FormatException();
@@ -469,44 +467,42 @@ namespace Typhon.Runtime
                 if (len == 0) throw new FormatException();
                 for (int i = pos; i < n; i++) if (!IsDigit(s[i])) throw new FormatException();
                 int take = Math.Min(len, 6);
-                long frac = Digits(s, pos, take);
-                for (int i = take; i < 6; i++) frac *= 10;
-                comps[3] = frac;
+                fraction = Digits(s, pos, take);
+                for (int i = take; i < 6; i++) fraction *= 10;
             }
-            return comps;
+            return (comps[0], comps[1], comps[2], fraction);
         }
 
         /// <summary>An ISO time with an optional offset: (h, m, s, us, tz, next day).</summary>
-        internal static (long H, long M, long S, long Us, tzinfo? Tz, bool NextDay) ParseIsoTime(string s)
+        internal static (long H, long M, long S, long Us, tzinfo? Tz, bool NextDay) ParseIsoTime(ReadOnlySpan<char> s)
         {
             if (s.Length < 2) throw new FormatException();
             int tzPos = s.IndexOf('-') + 1;
             if (tzPos == 0) tzPos = s.IndexOf('+') + 1;
             if (tzPos == 0) tzPos = s.IndexOf('Z') + 1;
-            string timestr = tzPos > 0 ? s.Substring(0, tzPos - 1) : s;
-            var c = ParseHhMmSsFf(timestr);
+            var (hour, minute, second, microsecond) = ParseHhMmSsFf(tzPos > 0 ? s[..(tzPos - 1)] : s);
             bool nextDay = false;
-            if (c[0] == 24)
+            if (hour == 24)
             {
-                if (c[1] == 0 && c[2] == 0 && c[3] == 0) { c[0] = 0; nextDay = true; }
+                if (minute == 0 && second == 0 && microsecond == 0) { hour = 0; nextDay = true; }
                 else throw new ArgumentException("Minute, second, and microsecond must be 0 when hour is 24");
             }
             tzinfo? tz = null;
             if (tzPos == s.Length && s[s.Length - 1] == 'Z') tz = timezone.utc;
             else if (tzPos > 0)
             {
-                string tzstr = s.Substring(tzPos);
+                var tzstr = s[tzPos..];
                 if (tzstr.Length == 0 || tzstr.Length == 1 || tzstr.Length == 3 || s[tzPos - 1] == 'Z') throw new FormatException();
-                var t = ParseHhMmSsFf(tzstr);
-                if (t[0] == 0 && t[1] == 0 && t[2] == 0 && t[3] == 0) tz = timezone.utc;
+                var (offsetHour, offsetMinute, offsetSecond, offsetMicrosecond) = ParseHhMmSsFf(tzstr);
+                if (offsetHour == 0 && offsetMinute == 0 && offsetSecond == 0 && offsetMicrosecond == 0) tz = timezone.utc;
                 else
                 {
-                    CheckTime(t[0], t[1], t[2], t[3], 0);
-                    var off = new timedelta(0L, t[0] * 3600 + t[1] * 60 + t[2], t[3]);
+                    CheckTime(offsetHour, offsetMinute, offsetSecond, offsetMicrosecond, 0);
+                    var off = new timedelta(0L, offsetHour * 3600 + offsetMinute * 60 + offsetSecond, offsetMicrosecond);
                     tz = new timezone(s[tzPos - 1] == '-' ? -off : off);
                 }
             }
-            return (c[0], c[1], c[2], c[3], tz, nextDay);
+            return (hour, minute, second, microsecond, tz, nextDay);
         }
 
         internal static ArgumentException InvalidIso(string s) => new ArgumentException($"Invalid isoformat string: {Builtins.repr(s)}");
@@ -1082,8 +1078,8 @@ namespace Typhon.Stdlib
 
             public static date fromordinal(long n)
             {
+                DateTimeOps.CheckCalendarInt(n);
                 if (n < 1) throw new ArgumentException("ordinal must be >= 1");
-                if (n > DateTimeOps.MaxOrdinal) throw new ArgumentException($"year {DateTimeOps.FromOrdinal(n).Year} is out of range");
                 var (y, m, d) = DateTimeOps.FromOrdinal(n);
                 return new date(y, m, d);
             }
@@ -1098,6 +1094,9 @@ namespace Typhon.Stdlib
 
             public static date fromisocalendar(long year, long week, long day)
             {
+                DateTimeOps.CheckCalendarInt(year);
+                DateTimeOps.CheckCalendarInt(week);
+                DateTimeOps.CheckCalendarInt(day);
                 var (y, m, d) = DateTimeOps.IsoToGregorian(year, week, day);
                 return new date(y, m, d);
             }
@@ -1108,10 +1107,15 @@ namespace Typhon.Stdlib
                 return new date(t.Y, t.Mo, t.D);
             }
 
-            public long toordinal() => DateTimeOps.ToOrdinal(_year, _month, _day);
-            public long weekday() => (toordinal() + 6) % 7;
-            public long isoweekday() { long w = toordinal() % 7; return w == 0 ? 7 : w; }
-            public IsoCalendarDate isocalendar() { var (y, w, d) = DateTimeOps.IsoCalendar(_year, _month, _day); return new IsoCalendarDate(y, w, d); }
+            DateOnly GregorianDate => DateTimeOps.GregorianDate(_year, _month, _day);
+            public long toordinal() => GregorianDate.DayNumber + 1L;
+            public long weekday() => isoweekday() - 1;
+            public long isoweekday() => DateTimeOps.IsoWeekday(GregorianDate);
+            public IsoCalendarDate isocalendar()
+            {
+                var (year, week, weekday) = DateTimeOps.IsoCalendar(GregorianDate);
+                return new IsoCalendarDate(year, week, weekday);
+            }
 
             public date replace(long? year = null, long? month = null, long? day = null) => new date(year ?? _year, month ?? _month, day ?? _day);
 
@@ -1204,10 +1208,11 @@ namespace Typhon.Stdlib
 
             public static time fromisoformat(string time_string)
             {
-                string s = time_string.StartsWith("T") ? time_string.Substring(1) : time_string;
+                var s = time_string.AsSpan();
+                if (!s.IsEmpty && s[0] == 'T') s = s[1..];
                 (long H, long M, long S, long Us, datetime_.tzinfo? Tz, bool NextDay) t;
                 try { t = DateTimeOps.ParseIsoTime(s); }
-                catch (Exception e) when (e is FormatException || e is IndexOutOfRangeException || e is ArgumentOutOfRangeException) { throw DateTimeOps.InvalidIso(s); }
+                catch (Exception e) when (e is FormatException || e is IndexOutOfRangeException || e is ArgumentOutOfRangeException) { throw DateTimeOps.InvalidIso(time_string); }
                 return new time(t.H, t.M, t.S, t.Us, t.Tz);
             }
 
@@ -1345,6 +1350,12 @@ namespace Typhon.Stdlib
 
             public new static datetime fromordinal(long n) { var d = datetime_.date.fromordinal(n); return new datetime(d._year, d._month, d._day); }
 
+            public new static datetime fromisocalendar(long year, long week, long day)
+            {
+                var date = datetime_.date.fromisocalendar(year, week, day);
+                return new datetime(date._year, date._month, date._day);
+            }
+
             public static datetime combine(datetime_.date date, datetime_.time time) => combine(date, time, time.tzinfo);
             public static datetime combine(datetime_.date date, datetime_.time time, datetime_.tzinfo? tzinfo) =>
                 new datetime(date._year, date._month, date._day, time.hour, time.minute, time.second, time.microsecond, tzinfo, time.fold);
@@ -1352,18 +1363,21 @@ namespace Typhon.Stdlib
             public new static datetime fromisoformat(string date_string)
             {
                 if (date_string.Length < 7) throw DateTimeOps.InvalidIso(date_string);
+                var input = date_string.AsSpan();
                 (long Y, long M, long D) ymd;
-                string tstr;
+                int separator;
                 try
                 {
-                    int sep = DateTimeOps.IsoDateEnd(date_string);
-                    ymd = DateTimeOps.ParseIsoDate(date_string.Substring(0, Math.Min(sep, date_string.Length)));
-                    tstr = sep + 1 < date_string.Length ? date_string.Substring(sep + 1) : "";
+                    separator = DateTimeOps.IsoDateEnd(input);
+                    ymd = DateTimeOps.ParseIsoDate(input[..Math.Min(separator, input.Length)]);
                 }
                 catch (Exception e) when (e is FormatException || e is IndexOutOfRangeException || e is ArgumentOutOfRangeException) { throw DateTimeOps.InvalidIso(date_string); }
-                if (tstr.Length == 0) return new datetime(ymd.Y, ymd.M, ymd.D);
+                if (separator >= input.Length) return new datetime(ymd.Y, ymd.M, ymd.D);
+                int timeStart = separator + 1;
+                // CPython accepts one Unicode code point between the date and time.
+                if (timeStart < input.Length && char.IsSurrogatePair(input[separator], input[timeStart])) timeStart++;
                 (long H, long M, long S, long Us, datetime_.tzinfo? Tz, bool NextDay) t;
-                try { t = DateTimeOps.ParseIsoTime(tstr); }
+                try { t = DateTimeOps.ParseIsoTime(input[timeStart..]); }
                 catch (Exception e) when (e is FormatException || e is IndexOutOfRangeException || e is ArgumentOutOfRangeException) { throw DateTimeOps.InvalidIso(date_string); }
                 if (t.NextDay)
                 {
@@ -1477,30 +1491,40 @@ namespace Typhon.Stdlib
 
             // ── comparison: naive with naive by fields, aware with aware as moments ──
 
+            int CompareWallTime(datetime o)
+            {
+                int c = base.CompareCore(o);
+                if (c == 0) c = _hour.CompareTo(o._hour);
+                if (c == 0) c = _minute.CompareTo(o._minute);
+                if (c == 0) c = _second.CompareTo(o._second);
+                return c != 0 ? c : _us.CompareTo(o._us);
+            }
+
+            bool OffsetChangesWithFold(timedelta? offset) =>
+                _tz is not null && _tz is not timezone && !Equals(offset, replace(fold: 1 - _fold).utcoffset());
+
             int Cmp(datetime o, bool forEquality)
             {
-                timedelta? myoff = null, otoff = null;
-                bool baseCompare = ReferenceEquals(_tz, o._tz);
-                if (!baseCompare)
+                if (ReferenceEquals(_tz, o._tz)) return CompareWallTime(o);
+                var myoff = utcoffset();
+                var otoff = o.utcoffset();
+                int comparison;
+                if (Equals(myoff, otoff)) comparison = CompareWallTime(o);
+                else
                 {
-                    myoff = utcoffset(); otoff = o.utcoffset();
-                    baseCompare = Equals(myoff, otoff);
+                    if (myoff is null || otoff is null)
+                    {
+                        if (forEquality) return 2;
+                        throw new InvalidCastException("can't compare offset-naive and offset-aware datetimes");
+                    }
+                    var diff = Subtract(o);
+                    comparison = diff.days < 0 ? -1 : diff.__bool__() ? 1 : 0;
                 }
-                if (baseCompare)
-                {
-                    int c = base.CompareCore(o);
-                    if (c == 0) c = _hour.CompareTo(o._hour);
-                    if (c == 0) c = _minute.CompareTo(o._minute);
-                    if (c == 0) c = _second.CompareTo(o._second);
-                    return c != 0 ? c : _us.CompareTo(o._us);
-                }
-                if (myoff is null || otoff is null)
-                {
-                    if (forEquality) return 2;
-                    throw new InvalidCastException("can't compare offset-naive and offset-aware datetimes");
-                }
-                var diff = Subtract(o);
-                return diff.days < 0 ? -1 : diff.__bool__() ? 1 : 0;
+
+                // Equal instants in distinct zones compare unequal if either offset depends on fold.
+                if (forEquality && comparison == 0 && (OffsetChangesWithFold(myoff) || o.OffsetChangesWithFold(otoff)))
+                    return 2;
+                return comparison;
             }
 
             internal override int CompareCore(datetime_.date o) => Cmp((datetime)o, false);
@@ -1514,7 +1538,10 @@ namespace Typhon.Stdlib
 
             public override int GetHashCode()
             {
-                var off = utcoffset();
+                // Fold is ignored for equality within a zone, so hash using the fold-zero offset.
+                var off = _fold != 0 && _tz is not null && _tz is not timezone
+                    ? replace(fold: 0).utcoffset()
+                    : utcoffset();
                 if (off is null) return HashCode.Combine(_year, _month, _day, _hour, _minute, _second, _us);
                 return (WithTz(null) - off).GetHashCode();
             }

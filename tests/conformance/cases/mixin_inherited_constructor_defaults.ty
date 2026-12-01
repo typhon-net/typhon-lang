@@ -1,0 +1,28 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""A synthesized constructor uses the defaults captured by the base declaration."""
+
+from mixin_default_fixture import Archive, captures
+
+LABEL = "wrong module"
+
+
+class Mixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.visited = True
+
+
+class Combined(Mixin, Archive):
+    pass
+
+
+base = Archive()
+first = Combined()
+second = Combined()
+explicit = Combined("explicit", [9])
+print(base.label, first.label, second.label, explicit.label)
+print(len(captures), base.items is first.items, first.items is second.items)
+first.items.append(7)
+print(base.items, second.items, explicit.items, first.visited)

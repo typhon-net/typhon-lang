@@ -242,6 +242,9 @@ namespace Typhon.Compiler.Emit
         readonly HashSet<AttributeExpr> _privateClassDefaultReads = new HashSet<AttributeExpr>();
         readonly Dictionary<ClassDef, List<Stmt>> _conditionalClassDefaults = new Dictionary<ClassDef, List<Stmt>>();
 
+        static string DefaultField(string owner, string function, string parameter) =>
+            "__default_" + (owner != null ? owner + "_" : "") + function + "_" + parameter;
+
         /// <summary>Declares fields for f's definition-time defaults and queues their assignment at the def's position.</summary>
         void RegisterDefaultFields(FunctionDef f, string owner, Dictionary<string, string> fields, List<Stmt> execStmts)
         {
@@ -249,8 +252,17 @@ namespace Typhon.Compiler.Emit
             if (f.IsMissingMethodStub) return;
             foreach (var p in f.Params)
             {
-                if (p.Default == null || IsConstantDefault(p.Default) || p.Kind != ParamKind.Normal || IsParamAlias(f, p)) continue;
-                string field = "__default_" + (owner != null ? owner + "_" : "") + f.Name + "_" + p.Name;
+                if (p.Default == null || p.Kind != ParamKind.Normal || IsParamAlias(f, p)) continue;
+                if (p.InheritedDefault is { } inherited &&
+                    !ClassDeclarationResolver(inherited.Owner).IsConstantDefault(inherited.Parameter.Default))
+                {
+                    // A synthesized constructor forwards the value already captured where its real initializer was defined.
+                    var declaration = _p.DeclaringModule(inherited.Owner) ?? _m;
+                    _defaultSources[p] = $"{ModuleClassName(declaration)}.{DefaultField(inherited.Owner.Name, "__init__", inherited.Parameter.Name)}";
+                    continue;
+                }
+                if (IsConstantDefault(p.Default)) continue;
+                string field = DefaultField(owner, f.Name, p.Name);
                 // a method's default is evaluated in the class body: strategy=HIGHEST_VALUE_STRATEGY means the class variable
                 var dflt = p.Default;
                 if (owner != null && dflt is NameExpr dn && _m.Classes.TryGetValue(owner, out var oc) &&
@@ -434,7 +446,8 @@ namespace Typhon.Compiler.Emit
                 scope.ReboundReceiver = NewTmp("receiver");
                 scope.Types[name] = "dynamic";
                 sig.Renames[name] = scope.ReboundReceiver;
-                sig.Prologue.Add($"dynamic {scope.ReboundReceiver} = this;");
+                string receiver = HasDecorator(f.Decorators, "classmethod") ? Esc(name) : "this";
+                sig.Prologue.Add($"dynamic {scope.ReboundReceiver} = {receiver};");
             }
 
             var ps = new List<string>();
@@ -525,7 +538,7 @@ namespace Typhon.Compiler.Emit
                 string wider = p.Kind == ParamKind.Normal ? ConflictType(p.Name) : null;
                 if (keepDefault && (forOverrideSlot || f.IsMissingMethodStub) && !IsConstantDefault(p.Default))
                     decl = DefinitionDefaultParameter(type, Esc(p.Name), out defaultCode);
-                else if (keepDefault && p.Kind == ParamKind.Normal && !IsConstantDefault(p.Default) && _defaultSources.TryGetValue(p, out var source))
+                else if (keepDefault && p.Kind == ParamKind.Normal && _defaultSources.TryGetValue(p, out var source))
                 {
                     // An omitted object argument uses the CLR sentinel so an explicit Python None stays null.
                     string local = p.Name + "__arg";

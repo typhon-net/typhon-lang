@@ -1,0 +1,16 @@
+#:pylib
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+#:pylib-source base64
+
+import base64
+import binascii
+
+data = b"frame\x00\xffcaf\xc3\xa9\r\n" * 19
+wire = base64.encodebytes(data)
+print(base64.__file__.replace("\\", "/").endswith("/base64.py"))
+print(len(wire), [len(line) for line in wire.splitlines()], binascii.crc32(wire))
+print(wire.endswith(b"\n"), base64.decodebytes(wire) == data)
+print(base64.b64encode(b"\xfb\xff"), base64.b64encode(b"\xfb\xff", altchars=b"-_"))
+print(base64.b64encode(b""), base64.encodebytes(b""))

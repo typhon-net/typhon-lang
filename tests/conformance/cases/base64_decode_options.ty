@@ -1,0 +1,81 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import base64
+import binascii
+import warnings
+
+print(base64.standard_b64decode('TQ=='), base64.decodebytes(memoryview(b'TQ==')))
+print(base64.b64decode(memoryview(b'T!Q!=!=!')[::2]))
+print(base64.b64decode('TQ', padded=False), base64.b64decode(b'TQ==', padded=False))
+for data in (b'-w', b'_w=', b'__8=', b'_-*0', b'', b'A'):
+    try:
+        print('url', data, base64.urlsafe_b64decode(data))
+    except binascii.Error as error:
+        print('url', data, str(error))
+    try:
+        print('url padded', data, base64.urlsafe_b64decode(data, padded=True))
+    except binascii.Error as error:
+        print('url padded', data, str(error))
+
+for data in (b'T!Q==', b'TQ==!', b'TR==', b'TR', b'AA==AA', b'=AA==', b'A=AAA', b'AAA=AA'):
+    try:
+        print('default', data, base64.b64decode(data))
+    except binascii.Error as error:
+        print('default', data, str(error))
+    try:
+        print('strict', data, base64.b64decode(data, ignorechars=b'!', canonical=True))
+    except binascii.Error as error:
+        print('strict', data, str(error))
+
+print(base64.b64decode(b'T!Q==', None, False, ignorechars=b''))
+try:
+    base64.b64decode(b'T!Q==', ignorechars=b'')
+except binascii.Error as error:
+    print(str(error))
+print(base64.b64decode(b'!=A=', altchars=b'!*', ignorechars=b'=', padded=False))
+print(base64.b64decode(b'DA==', altchars='CD', ignorechars=b'D'))
+print(base64.b64decode(b'!!8=', altchars=b'!!'))
+try:
+    base64.b64decode(b'+w==', altchars=b'-_', ignorechars=b'')
+except binascii.Error as error:
+    print(str(error))
+try:
+    base64.b64decode(b'TQ==', altchars='!')
+except ValueError as error:
+    print(str(error))
+try:
+    base64.b64decode('é')
+except ValueError as error:
+    print(str(error))
+try:
+    base64.b64decode(b'TQ==', ignorechars=None)
+except TypeError as error:
+    print(str(error))
+
+print(binascii.a2b_base64(b'=TQ====', ignorechars=b'='))
+print(binascii.a2b_base64(b'TQ=', strict_mode=None, padded=False))
+print(binascii.a2b_base64(b'T!Q==', ignorechars=memoryview(b'!')))
+try:
+    binascii.a2b_base64(memoryview(b'T!Q!=!=!')[::2])
+except TypeError as error:
+    print(str(error))
+try:
+    binascii.a2b_base64(b'TQ==', alphabet=bytearray(binascii.BASE64_ALPHABET))
+except TypeError as error:
+    print(str(error))
+
+warnings.simplefilter('error', FutureWarning)
+warnings.simplefilter('error', DeprecationWarning)
+try:
+    base64.urlsafe_b64decode(b'+w')
+except FutureWarning as error:
+    print(str(error))
+try:
+    base64.b64decode(b'/w==', altchars=b'-_')
+except FutureWarning as error:
+    print(str(error))
+try:
+    base64.b64decode(b'/w==', altchars=b'-_', validate=True)
+except DeprecationWarning as error:
+    print(str(error))

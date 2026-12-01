@@ -274,7 +274,7 @@ namespace Typhon.Compiler.Emit
         string EmitArgs(List<Arg> args, System.Func<int, bool> iterableAt = null, IReadOnlyList<Semantics.MemberSig> overloads = null, System.Func<int, bool> targetTypedAt = null,
                         bool dynamicCall = false, System.Func<string, bool> typedKeywords = null, System.Func<int, string, string> paramTypeAt = null,
                         bool typedFunctionArgs = false, IReadOnlyList<Semantics.MemberSig> functionShapes = null, bool typhonCallee = false,
-                        bool runtimeCodeNamespaces = false, bool staticMixedArguments = false)
+                        bool runtimeCodeNamespaces = false, bool staticMixedArguments = false, bool nativeModuleCall = false)
         {
             functionShapes ??= overloads;
             bool lateIterableItems = iterableAt != null && args.Where((argument, index) =>
@@ -305,6 +305,14 @@ namespace Typhon.Compiler.Emit
                 if (overloads != null && overloads.Count > 0 && !a.Star && NarrowingFor(overloads, args, a, argPos, dynamicCall) is string narrowTo)
                 {
                     string narrowed = $"checked(({narrowTo})({EmitExpr(a.Value)}))";
+                    parts.Add(a.Name != null ? $"{Esc(a.Name)}: {narrowed}" : narrowed);
+                    continue;
+                }
+                if (nativeModuleCall && LateBoundArg(a.Value) && !a.Star &&
+                    NativeIntegerParameter(overloads, args, a, argPos) is string integerType)
+                {
+                    string index = $"global::Typhon.Stdlib.@operator.index((object?){Paren(EmitExpr(a.Value))})";
+                    string narrowed = $"checked(({integerType})({index}))";
                     parts.Add(a.Name != null ? $"{Esc(a.Name)}: {narrowed}" : narrowed);
                     continue;
                 }
@@ -860,7 +868,8 @@ namespace Typhon.Compiler.Emit
                 _localFunctionSigs.TryGetValue(nestedName.Id, out var localSignature) ? localSignature.Def : null;
             string ArgumentType(int i, string name) => nestedDefinition == null
                 ? ParamTypeOf(c, i, name) : AnnotatedParamType(nestedDefinition, i, name);
-            return $"{func}({EmitArgs(c.Args, iterableAt: iterableAt, overloads: overloads, targetTypedAt: typedAt, dynamicCall: dynamicCall, typedKeywords: name => TypedKeyword(c, name), paramTypeAt: ArgumentType, typedFunctionArgs: typedFunctionArgs, functionShapes: shapes, typhonCallee: TyphonCallee(c, out _) != null || nestedDefinition != null, runtimeCodeNamespaces: runtimeCodeNamespaces, staticMixedArguments: staticMixedArguments)})";
+            bool nativeModuleCall = _big && overloads != null && StdlibModuleOf(c, out _) != null;
+            return $"{func}({EmitArgs(c.Args, iterableAt: iterableAt, overloads: overloads, targetTypedAt: typedAt, dynamicCall: dynamicCall, typedKeywords: name => TypedKeyword(c, name), paramTypeAt: ArgumentType, typedFunctionArgs: typedFunctionArgs, functionShapes: shapes, typhonCallee: TyphonCallee(c, out _) != null || nestedDefinition != null, runtimeCodeNamespaces: runtimeCodeNamespaces, staticMixedArguments: staticMixedArguments, nativeModuleCall: nativeModuleCall)})";
         }
 
         string SourceVoidValueCall(CallExpr call)
@@ -1097,7 +1106,7 @@ namespace Typhon.Compiler.Emit
                 c.Args.All(a => a.Name == null && !a.Star && !a.DoubleStar))
                 return $"new global::Typhon.Runtime.PyOSError({string.Join(", ", c.Args.Select(a => $"(object?){Paren(EmitValue(a.Value))}"))})";
             if (c.Func is NameExpr { Id: "FileNotFoundError" } fileMissing && !IsShadowed(fileMissing.Id) &&
-                c.Args.Count >= 2 && c.Args.All(a => a.Name == null && !a.Star && !a.DoubleStar))
+                c.Args.All(a => a.Name == null && !a.Star && !a.DoubleStar))
                 return $"{Rt("__file_not_found_error")}([{string.Join(", ", c.Args.Select(a => $"(object?){Paren(EmitValue(a.Value))}"))}])";
             // big-int mode: int(x) parses / truncates to a BigInteger
             if (_big && c.Func is NameExpr bi && bi.Id == "int" && !IsShadowed("int") && c.Args.Count >= 1 && c.Args.All(x => x.Name == null || x.Name == "base"))
@@ -1456,12 +1465,30 @@ namespace Typhon.Compiler.Emit
         /// <summary>The call an expression statement consists of, while it is emitted.</summary>
         CallExpr _statementCall;
 
+        bool IsImportedProjectField(Expr expression)
+        {
+            (ModuleInfo owner, string name) = expression switch
+            {
+                NameExpr binding when !IsLocal(binding.Id) && !_m.Globals.Contains(binding.Id) &&
+                    !_m.Classes.ContainsKey(binding.Id) && !_m.Functions.Contains(binding.Id) &&
+                    _importedFromModules.TryGetValue(binding.Id, out var imported) => (imported.Key, imported.Value),
+                AttributeExpr member when DottedName(member.Target) is string dotted &&
+                    ModuleRef(dotted) is ModuleInfo module => ProjectExport(module, member.Name),
+                _ => default,
+            };
+            return owner != null && name != null && owner.Globals.Contains(name);
+        }
+
         string KwargsSpreadCall(CallExpr c, bool bindPositionalSpread = false)
         {
+            // An imported field can have a concrete C# type before the caller has Python method metadata.
+            bool importedReceiver = !_m.IsGdScript && c.Func is AttributeExpr importedMethod &&
+                c.Args.Any(arg => arg.Name != null || arg.DoubleStar) &&
+                InferType(importedMethod.Target) == null && IsImportedProjectField(importedMethod.Target);
             bool namedAttributeCall = !_m.IsGdScript && c.Func is AttributeExpr member && InferType(member.Target) == "dynamic" &&
                 c.Args.Any(a => a.Name != null) && TyphonCallee(c, out _) == null;
             bool namedBeforeSpread = c.Args.SkipWhile(argument => argument.Name == null).Any(argument => argument.Star);
-            if (!bindPositionalSpread && !namedAttributeCall && !namedBeforeSpread &&
+            if (!bindPositionalSpread && !importedReceiver && !namedAttributeCall && !namedBeforeSpread &&
                 !c.Args.Any(argument => argument.DoubleStar)) return null;
             string callee = null;
             if (DottedName(c.Func) is string typeName && !IsLocal(typeName.Split('.')[0]) &&
@@ -1493,7 +1520,7 @@ namespace Typhon.Compiler.Emit
                     callee = $"new global::Typhon.Runtime.PyBoundMethod(typeof({MapType(cn, cn)}), {CsString(a.Name)})";
                 else if (DotNetStaticMeta(a.Target) is string metadata && _r.GetMembers(metadata, a.Name).Any(m => m.IsMethod && m.IsStatic))
                     callee = $"new global::Typhon.Runtime.PyBoundMethod(typeof({CsTypeName(metadata)}), {CsString(a.Name)})";
-                else if (InferType(a.Target) is "dynamic" or "object" or "object?" or "global::System.Type" or "System.Type")
+                else if (importedReceiver || InferType(a.Target) is "dynamic" or "object" or "object?" or "global::System.Type" or "System.Type")
                     callee = $"(object?){Rt("getattr")}((object?){Paren(EmitValue(a.Target))}, {CsString(a.Name)})";
                 else if (InferType(a.Target) is string && !IsDotNetMethod(a))
                     callee = BoundMethodValue(a) ?? $"(object?){Rt("getattr")}((object?){Paren(EmitValue(a.Target))}, {CsString(a.Name)})";
@@ -1624,20 +1651,33 @@ namespace Typhon.Compiler.Emit
             return $"global::Typhon.Stdlib.functools.__partial_kw((object?){Paren(EmitLooseValue(c.Args[0].Value))}, [{string.Join(", ", positional)}], {KeywordArgs(c.Args)})";
         }
 
-        string NativeUnpackCall(CallExpr call)
+        string NativeBoundCall(CallExpr call)
         {
             if (StdlibModuleOf(call, out string name) is not string owner) return null;
             var members = _r.GetMembers(owner, name).Where(member => member.IsStatic).ToList();
             bool packed = members.Any(member => member.Parameters.Any(parameter => parameter.IsPackedArguments));
             bool value = members.Any(member => !member.IsMethod);
-            if (!packed && !call.Args.Any(argument => argument.Star)) return null;
+            int spread = call.Args.FindIndex(argument => argument.Star);
             int positionalPrefix = call.Args.TakeWhile(argument => !argument.Star)
                 .Count(argument => argument.Name == null && !argument.DoubleStar);
-            // A CLR params array can only spread values after the fixed parameters.
-            if (!value && !packed && (members.All(member => member.TypeParams?.Count > 0) ||
-                members.Any(member => member.Parameters.LastOrDefault()?.IsParams == true &&
-                    member.Parameters.Count - 1 <= positionalPrefix)))
-                return null;
+            // A direct CLR call does not enforce Python's keyword-only parameter attributes.
+            bool keywordOnly = members.Count > 0 && members.All(member =>
+                member.Parameters.Take(positionalPrefix).Any(parameter => parameter.IsKeywordOnly));
+            if (!packed && !keywordOnly && spread < 0) return null;
+            if (!value && !packed && !keywordOnly)
+            {
+                if (members.All(member => member.TypeParams?.Count > 0)) return null;
+                // The direct CLR call has room for one compatible params array, with no other params items.
+                if (spread == call.Args.Count - 1 && call.Args.All(argument => argument.Name == null && !argument.DoubleStar))
+                {
+                    string element = IterElementType(IterableType(call.Args[spread].Value));
+                    bool staticallyTyped = !call.Args.Any(argument => MaybeLateBound(argument.Value));
+                    if (members.Any(member => member.Parameters.Count - 1 == spread &&
+                        member.Parameters.LastOrDefault() is { IsParams: true } tail &&
+                        (tail.GenericType is "object" or "object?" || staticallyTyped && tail.GenericType == element)))
+                        return null;
+                }
+            }
             var positional = call.Args.Where(a => a.Name == null && !a.DoubleStar)
                 .Select(a => a.Star ? $".. {Rt("__iter_dyn")}((object?){Paren(EmitExpr(a.Value))})"
                                    : $"(object?){Paren(EmitLooseValue(a.Value))}");
@@ -1654,7 +1694,7 @@ namespace Typhon.Compiler.Emit
                 return keywords ? $"{Rt("__invoke_kw")}({callee}, {args}, {KeywordArgs(call.Args)})" : $"{Rt("__invoke")}({callee}, {args})";
             }
             string invocation = keywords ? $"{bound}.__call_kw__({args}, {KeywordArgs(call.Args)})" : $"{bound}.__call__({args})";
-            string type = packed && call != _statementCall ? InferType(call) : null;
+            string type = (packed || keywordOnly) && call != _statementCall ? InferType(call) : null;
             return !IsUnknownType(type) && type is not ("void" or "object?") ? $"(({type}){invocation})" : invocation;
         }
 
@@ -1724,7 +1764,7 @@ namespace Typhon.Compiler.Emit
             if (DotNetKwargsCall(c) is string kwargsCall) return kwargsCall;
             if (ExpandStarArgs(c) is string expanded) return expanded;
             if (KwargsSpreadCall(c) is string spreadCall) return spreadCall;
-            if (NativeUnpackCall(c) is string runtimeStar) return runtimeStar;
+            if (NativeBoundCall(c) is string runtimeBound) return runtimeBound;
             // table[name](x, *rest) / cls(n, n) with cls a late-bound parameter: the callable is known only at run time (a
             // function value, a bound method, a delegate or a class), so the call is made there
             // (also f(*args, **kwargs) / f(x, key=v) on such a callable, and f(*args) on a value of a function type: a

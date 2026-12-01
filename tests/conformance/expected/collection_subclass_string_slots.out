@@ -1,0 +1,13 @@
+words:alpha,beta ['alpha', 'beta'] words:alpha,beta
+words:alpha,beta ['alpha', 'beta']
+words:child ['child']
+words:child ['child']
+repr-only repr-only
+repr-only repr-only
+words:both both-repr
+words:both both-repr
+override-str both-repr
+override-str both-repr
+labels {'item': 3}
+labels {'item': 3}
+['plain'] ['plain']

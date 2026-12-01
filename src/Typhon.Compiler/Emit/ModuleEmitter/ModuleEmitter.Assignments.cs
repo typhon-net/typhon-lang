@@ -618,6 +618,9 @@ namespace Typhon.Compiler.Emit
                     if (unpackedType == null && elts.Count < 2 ||
                         HasRepeatedUnpackTarget(elts))
                         unpackedType = "dynamic";
+                    // An arbitrary Python value stored in a boxed tuple still needs late-bound operations.
+                    if (unpackedType is PyTuplePrefix + "object>" or PyTuplePrefix + "object?>")
+                        unpackedType = "dynamic";
                     if (unpackedType != null && NeedsLateUnpackRebinding(elts, unpackedType, stmt))
                         unpackedType = "dynamic";
                     if (unpackedType != null && (elts.Count < 2 || unpackedType == "dynamic" || unpackedType == "object" ||

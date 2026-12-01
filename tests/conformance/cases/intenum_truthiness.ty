@@ -1,0 +1,21 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from enum import Enum, IntEnum
+
+class Normal(Enum):
+    ZERO = 0
+
+class Numeric(IntEnum):
+    ZERO = 0
+    ONE = 1
+
+class Override(IntEnum):
+    ZERO = 0
+    ONE = 1
+    def __bool__(self):
+        return self.value == 0
+
+values: list[object] = [Normal.ZERO, Numeric.ZERO, Numeric.ONE, Override.ZERO, Override.ONE]
+for value in values:
+    print(bool(value))

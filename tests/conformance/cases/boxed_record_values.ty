@@ -1,0 +1,49 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""Arithmetic and native calls consume Python values from boxed record fields."""
+
+import struct
+from io import BytesIO
+
+text_format: str = "<hH"
+byte_format: bytes = b"<hH"
+
+
+def indexed(fields: list[object]) -> tuple[int, int]:
+    first = fields[0]
+    second = fields[1]
+    return second - first, 100 + first
+
+
+def typed_tuple(pair: tuple[object, object]) -> int:
+    return pair[1] - pair[0]
+
+
+def from_text(data: bytes) -> tuple[int, bytes]:
+    start, end = struct.unpack(text_format, data)
+    stream = BytesIO(b"ABCDEFGH")
+    stream.seek(start)
+    return end - start, stream.read(2)
+
+
+def from_bytes(data: bytes) -> tuple[int, bytes]:
+    start, end = struct.unpack(byte_format, data)
+    stream = BytesIO(b"ABCDEFGH")
+    stream.seek(start)
+    return end - start, stream.read(2)
+
+
+record = struct.pack("<hH", 2, 7)
+fields: list[object] = [7, 55]
+pair: tuple[object, object] = (7, 55)
+print("list", indexed(fields))
+print("tuple", typed_tuple(pair))
+print("text struct", from_text(record))
+print("bytes struct", from_bytes(record))
+first, second = struct.unpack(b"<hH", record)
+print("fixed struct", second - first)
+try:
+    first, second, third = struct.unpack(text_format, record)
+except ValueError as error:
+    print("arity", error)

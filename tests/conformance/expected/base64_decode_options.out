@@ -1,0 +1,48 @@
+b'M' b'M'
+b'M'
+b'M' b'M'
+url b'-w' b'\xfb'
+url padded b'-w' Incorrect padding
+url b'_w=' b'\xff'
+url padded b'_w=' Incorrect padding
+url b'__8=' b'\xff\xff'
+url padded b'__8=' b'\xff\xff'
+url b'_-*0' b'\xff\xed'
+url padded b'_-*0' Incorrect padding
+url b'' b''
+url padded b'' b''
+url b'A' Invalid base64-encoded string: number of data characters (1) cannot be 1 more than a multiple of 4
+url padded b'A' Invalid base64-encoded string: number of data characters (1) cannot be 1 more than a multiple of 4
+default b'T!Q==' b'M'
+strict b'T!Q==' b'M'
+default b'TQ==!' b'M'
+strict b'TQ==!' b'M'
+default b'TR==' b'M'
+strict b'TR==' Non-zero padding bits
+default b'TR' Incorrect padding
+strict b'TR' Incorrect padding
+default b'AA==AA' b'\x00\x00\x00'
+strict b'AA==AA' Excess data after padding
+default b'=AA==' b'\x00'
+strict b'=AA==' Leading padding not allowed
+default b'A=AAA' b'\x00\x00\x00'
+strict b'A=AAA' Invalid base64-encoded string: number of data characters (1) cannot be 1 more than a multiple of 4
+default b'AAA=AA' Invalid base64-encoded string: number of data characters (5) cannot be 1 more than a multiple of 4
+strict b'AAA=AA' Excess data after padding
+b'M'
+Only base64 data is allowed
+b'\xf8'
+b'\xfc'
+b'\xff\xff'
+Only base64 data is allowed
+invalid altchars: b'!'
+string argument should contain only ASCII characters
+a bytes-like object is required, not 'NoneType'
+b'M'
+b'M'
+b'M'
+argument should be bytes, buffer or ASCII string, not 'memoryview'
+a2b_base64() argument 'alphabet' must be bytes, not bytearray
+invalid character '+' in URL-safe Base64 data will be discarded in future Python versions
+invalid character '/' in Base64 data with altchars=b'-_' and validate=False will be discarded in future Python versions
+invalid character '/' in Base64 data with altchars=b'-_' and validate=True will be an error in future Python versions

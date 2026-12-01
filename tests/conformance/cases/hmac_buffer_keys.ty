@@ -1,0 +1,30 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from array import array
+import _hashlib
+import _hmac
+import hmac
+
+expected = hmac.new(b"key", b"msg", digestmod="sha256").digest()
+print(expected.hex())
+for key in (b"key", bytearray(b"key")):
+    print(hmac.new(key, b"msg", digestmod="sha256").digest() == expected,
+          hmac.HMAC(key, b"msg", digestmod="sha256").digest() == expected)
+
+for key in (array("B", [107, 101, 121]), memoryview(b"key")):
+    try:
+        hmac.new(key, b"msg", digestmod="sha256")
+    except TypeError as error:
+        print(type(error).__name__, error)
+    try:
+        hmac.HMAC(key, b"msg", digestmod="sha256")
+    except TypeError as error:
+        print(type(error).__name__, error)
+    print(hmac.digest(key, b"msg", "sha256") == expected,
+          _hmac.new(key, b"msg", "sha256").digest() == expected,
+          _hashlib.hmac_new(key, b"msg", "sha256").digest() == expected)
+
+updated = hmac.new(b"key", digestmod="sha256")
+updated.update(array("b", [109, 115, 103]))
+print(updated.digest() == expected)

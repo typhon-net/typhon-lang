@@ -224,6 +224,7 @@ namespace Typhon.Compiler.Syntax
         public string Name;
         public Expr Annotation;
         public Expr Default;
+        internal (ClassDef Owner, Param Parameter)? InheritedDefault;
         public ParamKind Kind;
         public bool PositionalOnly;
         public bool KeywordOnly;

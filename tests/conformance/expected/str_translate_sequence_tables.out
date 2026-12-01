@@ -1,0 +1,9 @@
+'axy\x02é😀\ud800'
+'🙂xyÿ'
+'abc😀'
+''
+'\ud800\x00\x01'
+'ba\x00'
+ValueError character mapping must be in range(0x110000)
+ValueError character mapping must be in range(0x110000)
+TypeError character mapping must return integer, None or str

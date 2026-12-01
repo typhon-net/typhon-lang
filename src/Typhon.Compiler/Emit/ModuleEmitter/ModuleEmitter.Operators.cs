@@ -199,7 +199,8 @@ namespace Typhon.Compiler.Emit
                 else if (lType == Big && (rType == "double" || rType == "float")) l = $"((double){Paren(l)})";
                 else if (rType == Big && (lType == "double" || lType == "float")) r = $"((double){Paren(r)})";
             }
-            bool lateArithmetic = lType == "dynamic" || rType == "dynamic" ||
+            bool lateArithmetic = lType is "dynamic" or "object" or "object?" ||
+                rType is "dynamic" or "object" or "object?" ||
                 IsUnknownType(lType) && MaybeLateBound(b.Left) || IsUnknownType(rType) && MaybeLateBound(b.Right);
             // bool is an int in Python: True + True == 2 (but "%s" % True formats the bool)
             bool bitwise = IsBitwiseOperator(b.Op);

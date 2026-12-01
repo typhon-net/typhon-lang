@@ -1,0 +1,15 @@
+def report(value: str, encoding: str) -> None:
+    try:
+        print(value.encode(encoding))
+    except UnicodeEncodeError as error:
+        print(error.encoding, error.start, error.end, error.reason, error.object == value)
+    except ValueError:
+        print("generic encoding error")
+
+
+report("before" + "\udcc3\udca9" + "x", "utf-8")
+report("😀\udcff", "utf8")
+report("😀\udcff\udc80a", "UTF_8")
+report("😀\ud800", "utf-8-sig")
+report("\ud800😀\udcff", "utf-8")
+report("café😀", "utf-8")

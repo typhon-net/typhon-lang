@@ -443,6 +443,7 @@ namespace Typhon.Stdlib
             protected System.IO.Stream? _s;
             Encoding _enc = new UTF8Encoding(false, true);
             Decoder _dec = new UTF8Encoding(false, true).GetDecoder();
+            bool _asciiSurrogateEscape;
             string? _newline;
             string _encoding = "utf-8", _errors = "strict";
             bool _bom;               // the encoding writes a byte-order mark first and strips one when reading
@@ -495,6 +496,7 @@ namespace Typhon.Stdlib
                     _bom = e is "utf-16" or "utf16" or "utf-32" or "utf32";
                 }
                 _dec = _enc.GetDecoder();
+                _asciiSurrogateEscape = ByteOps.UsesAsciiSurrogateEscape(_enc, _errors);
             }
 
             System.IO.Stream S { get { _checkClosed(); return _s ?? throw new ArgumentException("underlying buffer has been detached"); } }
@@ -526,7 +528,12 @@ namespace Typhon.Stdlib
                 int need = _enc.GetMaxCharCount(usable) + 2;
                 if (_chars.Length < _clen + need) Array.Resize(ref _chars, _clen + need);
                 int got;
-                try { got = _dec.GetChars(data, 0, usable, _chars, _clen, flush: _eof); }
+                try
+                {
+                    got = _asciiSurrogateEscape
+                        ? ByteOps.DecodeAsciiSurrogateEscape(data.AsSpan(0, usable), _chars.AsSpan(_clen, usable))
+                        : _dec.GetChars(data, 0, usable, _chars, _clen, flush: _eof);
+                }
                 catch (DecoderFallbackException ex) { throw new ArgumentException($"'{_encoding}' codec can't decode byte: {ex.Message}"); }
                 if (_atStart && _bom && got > 0 && _chars[_clen] == '﻿') { Array.Copy(_chars, _clen + 1, _chars, _clen, got - 1); got--; }
                 if (got > 0 || n > 0) _atStart = false;
@@ -625,12 +632,13 @@ namespace Typhon.Stdlib
             {
                 var st = S;
                 if (!st.CanWrite) throw Unsupported("not writable");
-                DropReadAhead();
                 string text = _newline == null ? (Environment.NewLine == "\n" ? s : s.Replace("\n", Environment.NewLine))
                             : _newline is "" or "\n" ? s : s.Replace("\n", _newline);
+                byte[]? escaped = _asciiSurrogateEscape ? ByteOps.EncodeAsciiSurrogateEscape(text) : null;
+                DropReadAhead();
                 if (_bom && _atStart && (!st.CanSeek || st.Position == 0)) st.Write(_enc.GetPreamble().Length > 0 ? _enc.GetPreamble() : new UTF8Encoding(true).GetPreamble());
                 _atStart = false;
-                st.Write(_enc.GetBytes(text));
+                st.Write(escaped ?? _enc.GetBytes(text));
                 if (_writeThrough || (_lineBuffering && (s.Contains('\n') || s.Contains('\r')))) st.Flush();
                 return s.Length;
             }
@@ -652,7 +660,9 @@ namespace Typhon.Stdlib
                 var s = S;
                 if (!s.CanSeek) throw Unsupported("underlying stream is not seekable");
                 if (s.CanWrite) s.Flush();
-                return s.Position - _carry.Length - _enc.GetByteCount(_chars, _cpos, _clen - _cpos);
+                int bufferedChars = _clen - _cpos;
+                int bufferedBytes = _asciiSurrogateEscape ? bufferedChars : _enc.GetByteCount(_chars, _cpos, bufferedChars);
+                return s.Position - _carry.Length - bufferedBytes;
             }
 
             public override long seek(long offset, long whence = 0)
@@ -835,7 +845,7 @@ namespace Typhon.Runtime
             return lines;
         }
 
-        public static long Write(System.IO.Stream s, byte[] data)
+        public static long Write(System.IO.Stream s, ReadOnlySpan<byte> data)
         {
             if (!s.CanWrite) throw io.Unsupported("write");
             s.Write(data);

@@ -1,0 +1,13 @@
+#:pylib .
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import imported_keyword_method_data as policies
+from imported_keyword_method_data import default as imported_policy
+
+
+print(policies.default.clone(flag=True))
+print(imported_policy.clone(label="alias", limit=4))
+print(policies.default.clone(**{"label": "spread", "flag": False}))
+print(imported_policy.clone("mixed", **{"left": 1}, right=2))
+print(policies.Policy().clone(label="direct", value=3))

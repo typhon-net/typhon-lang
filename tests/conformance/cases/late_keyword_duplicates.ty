@@ -1,0 +1,32 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+class Recipient:
+    def accept(self, **keywords):
+        return keywords
+
+
+def duplicate_named(receiver: Any, packed: dict[str, int]):
+    return receiver.accept(**packed, key=2)
+
+
+def duplicate_spreads(receiver: Any, first: dict[str, int], second: dict[str, int]):
+    return receiver.accept(**first, **second)
+
+
+def compare(call, *args):
+    try:
+        print(call(*args))
+    except TypeError:
+        print("duplicate rejected")
+    except ValueError:
+        print("wrong exception")
+
+
+target = Recipient()
+compare(duplicate_named, target, {"key": 1})
+compare(duplicate_spreads, target, {"key": 1}, {"key": 2})
+compare(duplicate_spreads, target, {"left": 1}, {"right": 2})

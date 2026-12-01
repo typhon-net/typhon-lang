@@ -1,0 +1,32 @@
+(None, None, '', None, None) 
+(None, None, '', None, None, None)
+(None, None, '', 'x', None) ?x
+(None, None, '', None, 'x', None)
+(None, None, '', None, 'y') #y
+(None, None, '', None, None, 'y')
+(None, '', '', None, None) //
+(None, '', '', None, None, None)
+('http', None, '', None, None) http:
+('http', None, '', None, None, None)
+('http', '', '', None, None) http://
+('http', '', '', None, None, None)
+('http', '', '', 'x', '') http://?x#
+('http', '', '', None, 'x', '')
+('https', '', '/a/../p;', 'q=', '') https:///a/../p;?q=#
+('https', '', '/a/../p', '', 'q=', '')
+('pkg+v2', None, '/x;y', None, None) pkg+v2:/x;y
+('pkg+v2', None, '/x;y', None, None, None)
+(None, None, 'bad@name:9/a', None, None) bad@name:9/a
+(None, None, 'bad@name:9/a', None, None, None)
+('https', 'a:b@[2001:DB8::1%Zone]:8443', '/p;q', 'v', '') https://a:b@[2001:DB8::1%Zone]:8443/p;q?v#
+('https', 'a:b@[2001:DB8::1%Zone]:8443', '/p', 'q', 'v', '')
+('https', 'Example.test', '/a\\b/%2e%2E/a/../b//c', '', None) https://Example.test/a\b/%2e%2E/a/../b//c?
+('https', 'Example.test', '/a\\b/%2e%2E/a/../b//c', None, '', None)
+('https', 'éxample.test:443', '/a;p/b;q', 'x=', '') https://éxample.test:443/a;p/b;q?x=#
+('https', 'éxample.test:443', '/a;p/b', 'q', 'x=', '')
+('hTtPs', '', 'relative/path', '', '')
+('https', 'a', '/b#x', 'y', None)
+(b'http', b'Example.test:80', b'/a%2fb', b'x=', b'')
+ValueError
+ValueError
+ValueError

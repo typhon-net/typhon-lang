@@ -1,0 +1,22 @@
+raw = b"caf\xc3\xa9\x00\xff"
+text = raw.decode("ASCII", "surrogateescape")
+print(repr(text), text.encode("ascii", "surrogateescape") == raw)
+print(bytes(text, "us-ascii", "surrogateescape") == raw)
+print(bytearray(raw).decode("us-ascii", "surrogateescape") == text)
+print(str(raw, "ascii", "surrogateescape") == text)
+
+every = bytes(range(256))
+converted = every.decode("ascii", "surrogateescape")
+print(len(converted), ord(converted[127]), ord(converted[128]), ord(converted[255]))
+print(converted.encode("ascii", "surrogateescape") == every)
+print(repr(b"".decode("ascii", "surrogateescape")), "".encode("ascii", "surrogateescape"))
+print("\udc80\udcff".encode("ascii", "surrogateescape").hex())
+for value in ("\udc7f", "é", "x\udc80😀\udc81y", "\udc80é", "\ud800", "\udd00"):
+    try:
+        print(value.encode("ascii", "surrogateescape"))
+    except UnicodeEncodeError as error:
+        print(error.encoding, error.start, error.end, error.reason, error.object == value)
+try:
+    raw.decode("ascii")
+except UnicodeDecodeError as error:
+    print(error.encoding, error.start, error.end, error.reason)

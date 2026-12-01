@@ -1,0 +1,43 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+"""Gregorian conversions and Python validation at the calendar's edges."""
+
+from datetime import date, datetime
+
+for ordinal in [1, 59, 60, 146097, 146098, 3652059, 0, -1, 3652060, 3652425, 3652426, 400000000, 2147483647, 2147483648, -2147483649]:
+    try:
+        day = date.fromordinal(ordinal)
+        calendar = day.isocalendar()
+        print(ordinal, day.isoformat(), day.toordinal(), day.weekday(), day.isoweekday(), calendar.year, calendar.week, calendar.weekday)
+    except ValueError as error:
+        print(ordinal, "ValueError", error)
+    except OverflowError as error:
+        print(ordinal, "OverflowError", error)
+
+for y, w, d in [(1, 1, 1), (1, 52, 7), (9999, 52, 5), (9999, 52, 6), (9999, 52, 7),
+                (0, 0, 0), (10000, 0, 0), (2021, 53, 8), (2020, 53, 8), (2020, 0, 1), (2020, 54, 1),
+                (2147483648, 1, 1), (1, 2147483648, 1), (0, -2147483649, 1), (2020, 53, 2147483648)]:
+    try:
+        print((y, w, d), date.fromisocalendar(y, w, d).isoformat())
+    except ValueError as error:
+        print((y, w, d), "ValueError", error)
+    except OverflowError as error:
+        print((y, w, d), "OverflowError", error)
+
+for text in ["0001-W01-1", "0001-W52-7", "0000-W01-1", "9999-W52-5", "9999-W52-6", "9999-W52-7"]:
+    try:
+        print(text, date.fromisoformat(text).isoformat())
+    except ValueError as error:
+        print(text, "ValueError", error)
+
+midnight = datetime.fromisocalendar(2020, 53, 5)
+print(type(midnight).__name__, midnight.isoformat())
+print(midnight.fold, midnight.tzinfo)
+
+for text, format in [("0000 00 1", "%Y %W %w"), ("0001 00 0", "%Y %W %w"),
+                     ("9999 365", "%Y %j"), ("9999 366", "%Y %j"), ("9999-W52-6", "%G-W%V-%u")]:
+    try:
+        print(text, datetime.strptime(text, format).isoformat())
+    except ValueError as error:
+        print(text, "ValueError", error)

@@ -1,0 +1,14 @@
+['café.txt', 'folder/'] b'first' b''
+KeyError "There is no item named 'missing' in the archive"
+ValueError Attempt to use ZIP archive that was already closed
+borrowed False
+['café.txt', 'folder/', 'café.txt', 'folder/b.txt'] b'second' b'bytes and text'
+['céfe.txt'] b'code page'
+['céfe.txt'] b'code page'
+['céfe.txt', '東京.txt'] b'code page' b'new entry'
+BadZipFile Bad CRC-32 for file 'céfe.txt'
+prefix True
+b'contents'
+BadZipFile File is not a zip file
+['first', 'second'] b'created' b'appended'
+exclusive open refused

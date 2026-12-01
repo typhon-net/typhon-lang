@@ -47,7 +47,7 @@ namespace Typhon.Stdlib
             };
             if (algorithm == null || !_hmac.TryAlgorithm(algorithm, out string normalized))
                 throw new UnsupportedDigestmodError(Builtins.str(digestmod));
-            return new hmac.HMAC(key, msg, normalized);
+            return hmac.HMAC.FromBuffer(key, msg, normalized);
         }
 
         public static PyBytes hmac_digest(object key, object msg, object digest) =>

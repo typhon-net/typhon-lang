@@ -39,12 +39,11 @@ internal sealed class memoryview : global::System.Collections.Generic.IEnumerabl
                 _obj = m._obj; _bytes = m._bytes; _array = m._array; _offset = m._offset; _count = m._count; _stride = m._stride;
                 _itemsize = m._itemsize; _format = m._format; _readonly = m._readonly;
                 return;
-            case object o when o.GetType().Name == "PyArray`1":
+            case global::Typhon.Runtime.IPyArrayBuffer array:
             {
-                // array.array: its bytes, copied (an array is a typed list here, not a buffer)
-                dynamic arr = o;
-                _obj = o; _bytes = ((global::Typhon.Runtime.PyBytes)arr.tobytes()).Data; _readonly = true;
-                _format = (string)arr.typecode == "u" ? "w" : (string)arr.typecode;
+                // array.array is backed by a typed list, so view a copy of its packed bytes.
+                _obj = array; _bytes = array.tobytes().Data; _readonly = true;
+                _format = array.TypeCode == "u" ? "w" : array.TypeCode;
                 _itemsize = SizeOf(_format);
                 if (_itemsize <= 0) { _format = "B"; _itemsize = 1; }
                 _count = _bytes.Length / _itemsize; _stride = _itemsize;

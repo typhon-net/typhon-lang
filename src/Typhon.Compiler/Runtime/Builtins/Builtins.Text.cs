@@ -69,7 +69,6 @@ namespace Typhon.Runtime
                 case Exception e: return ExceptionText(e);
                 case Type type: return TryMetaclassText(type, "__str__", out string text) ? text : ClassRepr(type);
                 case IPyRepr own: return TryInstanceString(own, out var ownText) ? ownText : own.ToString() ?? own.__repr__();
-                case IEnumerable view when PyDictViews.Name(view.GetType()) is string name: return PyDictViews.Repr(view, name);
                 case IFormattable fmt when o is int || o is long || o is short || o is byte || o is sbyte || o is uint || o is ulong || o is ushort || o is decimal || o is BigInteger:
                     return fmt.ToString(null, Inv);
                 default: return TryInstanceString(o, out var instanceText) ? instanceText :
@@ -92,21 +91,22 @@ namespace Typhon.Runtime
             Type type => ClassRepr(type),
             Enum member when member.GetType().IsDefined(typeof(PySourceAttribute), false) =>
                 $"<{PyTypeName(member.GetType())}.{member}: {Convert.ToInt64(member, Inv).ToString(Inv)}>",
-            _ when TryNamespaceTextSlot(o, "__repr__", out var slot) => InvokeTextSlot(slot, "__repr__"),
+            _ when TryTextSlot(o, "__repr__", out var slot) => InvokeTextSlot(slot, "__repr__"),
             IPyRepr own => own.__repr__(), // repr(): Fraction(1, 2), PosixPath('/tmp/x')
             MissingMemberException error => PyExc.Repr(error, PyExc.Args(error)),
             Exception error when error.Data["__args__"] is PyTuple<object?> assigned => PyExc.Repr(error, assigned),
+            _ when o is (IEnumerable or ITuple or IPyTuple) && CollectionRepr(o) is string collection => collection,
             _ => str(o),
         };
 
-        static bool TryNamespaceTextSlot(object? value, string name, out object? callable)
+        static bool TryTextSlot(object? value, string name, out object? callable, bool includeMethods = false)
         {
             if (value is PyLocalClassInstance local && local.PythonType.TryLookup(name, out var member))
             {
                 callable = PyMetaclasses.Bind(member, local, local.PythonType);
                 return true;
             }
-            var (owner, inherited) = LookupSourceSpecialMethod(value, name, dataOnly: true);
+            var (owner, inherited) = LookupSourceSpecialMethod(value, name, dataOnly: !includeMethods);
             callable = inherited;
             return owner != null;
         }
@@ -116,16 +116,14 @@ namespace Typhon.Runtime
 
         static bool TryInstanceString(object? value, out string text)
         {
-            if (TryNamespaceTextSlot(value, "__str__", out var strMethod))
+            if (TryTextSlot(value, "__str__", out var strMethod, includeMethods: true))
             {
                 text = InvokeTextSlot(strMethod, "__str__");
                 return true;
             }
-            if (TryNamespaceTextSlot(value, "__repr__", out var reprMethod))
+            if (TryTextSlot(value, "__repr__", out var reprMethod))
             {
-                var (owner, declared) = LookupSourceSpecialMethod(value, "__str__");
-                text = owner != null ? InvokeTextSlot(declared, "__str__") :
-                    value is PyString textValue ? textValue.Text : InvokeTextSlot(reprMethod, "__repr__");
+                text = value is PyString textValue ? textValue.Text : InvokeTextSlot(reprMethod, "__repr__");
                 return true;
             }
             text = "";
@@ -288,6 +286,8 @@ namespace Typhon.Runtime
 
         static string? CollectionRepr(object o)
         {
+            if (o is IEnumerable view && PyDictViews.Name(view.GetType()) is string name)
+                return PyDictViews.Repr(view, name);
             if (o is ITuple t)
             {
                 var items = Enumerable.Range(0, t.Length).Select(i => repr(t[i])).ToList();
@@ -1213,23 +1213,49 @@ namespace Typhon.Runtime
             var sb = new StringBuilder();
             for (int i = 0; i < s.Length;)
             {
-                bool surrogatePair = char.IsSurrogatePair(s, i);
-                int width = surrogatePair ? 2 : 1;
-                long codepoint = surrogatePair ? char.ConvertToUtf32(s, i) : s[i];
-                if (!table.TryGetValue(codepoint, out var replacement)) sb.Append(s, i, width);
-                else if (replacement is string text) sb.Append(text);
-                else if (replacement != null)
-                {
-                    long number = replacement is BigInteger big ? big >= 0 && big <= 0x10ffff ? (long)big : -1
-                        : IntLike(replacement, out long n) ? n : throw new InvalidCastException("character mapping must return integer, None or str");
-                    if (number < 0 || number > 0x10ffff) throw new ArgumentException("character mapping must be in range(0x110000)");
-                    if (number <= char.MaxValue) sb.Append((char)number);
-                    else sb.Append(char.ConvertFromUtf32((int)number));
-                }
+                int codePoint = TranslationCodePoint(s, i, out int width);
+                if (table.TryGetValue((long)codePoint, out var replacement)) AppendTranslation(sb, replacement);
+                else sb.Append(s, i, width);
                 i += width;
             }
             return sb.ToString();
         }
+
+        public static string translate(this string s, IList table)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < s.Length;)
+            {
+                int codePoint = TranslationCodePoint(s, i, out int width);
+                if (codePoint < table.Count) AppendTranslation(sb, table[codePoint]);
+                else sb.Append(s, i, width);
+                i += width;
+            }
+            return sb.ToString();
+        }
+
+        static int TranslationCodePoint(string s, int index, out int width)
+        {
+            bool surrogatePair = char.IsSurrogatePair(s, index);
+            width = surrogatePair ? 2 : 1;
+            return surrogatePair ? char.ConvertToUtf32(s, index) : s[index];
+        }
+
+        static void AppendTranslation(StringBuilder output, object? replacement)
+        {
+            if (replacement == null) return;
+            if (replacement is string text)
+            {
+                output.Append(text);
+                return;
+            }
+            long number = replacement is BigInteger big ? big >= 0 && big <= 0x10ffff ? (long)big : -1
+                : IntLike(replacement, out long n) ? n : throw new InvalidCastException("character mapping must return integer, None or str");
+            if (number < 0 || number > 0x10ffff) throw new ArgumentException("character mapping must be in range(0x110000)");
+            if (number <= char.MaxValue) output.Append((char)number);
+            else output.Append(char.ConvertFromUtf32((int)number));
+        }
+
         public static long rfind(this string s, string sub) => s.LastIndexOf(sub, StringComparison.Ordinal);
         /// <summary>s.rfind(sub, start[, end]) / s.rindex over s[start:end] (an empty sub is found at the end).</summary>
         public static long rfind(this string s, string sub, long start, long? end = null)

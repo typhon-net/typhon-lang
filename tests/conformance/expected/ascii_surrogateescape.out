@@ -1,0 +1,15 @@
+'caf\udcc3\udca9\x00\udcff' True
+True
+True
+True
+256 127 56448 56575
+True
+'' b''
+80ff
+ascii 0 1 ordinal not in range(128) True
+ascii 0 1 ordinal not in range(128) True
+ascii 2 4 ordinal not in range(128) True
+ascii 1 2 ordinal not in range(128) True
+ascii 0 1 ordinal not in range(128) True
+ascii 0 1 ordinal not in range(128) True
+ascii 3 4 ordinal not in range(128)

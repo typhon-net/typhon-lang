@@ -1,0 +1,19 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import base64
+
+data = b"    \x00\x00\x00\x00abc"
+print(base64.a85encode(b=data, foldspaces=True, adobe=True, wrapcol=6))
+print(base64.a85decode(b="<~y\nz~>", foldspaces=True, adobe=True, canonical=True))
+print(base64.a85decode(b"~!~!", ignorechars=b"~"))
+print(base64.b85encode(b"abcdef", True, wrapcol=6))
+print(base64.b85decode(b="0 0", ignorechars=b" ", canonical=True))
+print(base64.z85encode(s=b"abcdef", pad=True, wrapcol=6))
+print(base64.z85decode(s="0 0", ignorechars=b" ", canonical=True))
+for name in ("a85decode", "b85decode", "z85decode"):
+    decode = getattr(base64, name)
+    try:
+        decode(b"!#" if name == "a85decode" else b"01", canonical=True)
+    except ValueError as error:
+        print(type(error).__name__, str(error))

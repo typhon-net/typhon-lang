@@ -8,6 +8,7 @@ namespace Typhon.Stdlib
 {
     using System;
     using System.Buffers;
+    using System.Collections.Generic;
     using System.IO;
     using System.Linq;
     using System.Reflection;
@@ -106,6 +107,106 @@ namespace Typhon.Stdlib
                 PyByteArray array => array.ToArray(),
                 _ => throw new InvalidCastException("unquote_to_bytes() expected str or bytes"),
             }));
+
+            public static dynamic parse_qsl(object? qs,
+                [Optional, DefaultParameterValue(false)] object? keep_blank_values,
+                [Optional, DefaultParameterValue(false)] object? strict_parsing,
+                [Optional, DefaultParameterValue("utf-8")] string? encoding,
+                [Optional, DefaultParameterValue("replace")] string? errors,
+                [Optional, DefaultParameterValue(null)] object? max_num_fields,
+                [Optional, DefaultParameterValue("&")] object? separator,
+                [PyKeywordOnly, Optional, DefaultParameterValue(1L)] long _stacklevel) =>
+                Query(qs, keep_blank_values, strict_parsing, encoding, errors, max_num_fields, separator, _stacklevel, group: false);
+
+            public static dynamic parse_qs(object? qs,
+                [Optional, DefaultParameterValue(false)] object? keep_blank_values,
+                [Optional, DefaultParameterValue(false)] object? strict_parsing,
+                [Optional, DefaultParameterValue("utf-8")] string? encoding,
+                [Optional, DefaultParameterValue("replace")] string? errors,
+                [Optional, DefaultParameterValue(null)] object? max_num_fields,
+                [Optional, DefaultParameterValue("&")] object? separator) =>
+                Query(qs, keep_blank_values, strict_parsing, encoding, errors, max_num_fields, separator, 2, group: true);
+
+            static object Query(object? query, object? keepBlank, object? strict, string? encoding, string? errors,
+                object? limit, object? separator, long stackLevel, bool group)
+            {
+                if (separator is not (string { Length: > 0 } or PyBytes { Count: > 0 }))
+                    throw new ArgumentException("Separator must be of type string or bytes.");
+
+                if (query == null)
+                    return QueryResult(new List<(string, string)>(), group);
+                if (query is string text)
+                {
+                    string delimiter = separator is string chars ? chars : Decode(((PyBytes)separator).Data, "ascii", "strict");
+                    var fields = QueryFields(text.AsSpan(), delimiter.AsSpan(), '=', keepBlank, strict, limit,
+                        value => unquote(value.ToString().Replace('+', ' '), encoding, errors),
+                        field => Builtins.repr(field.ToString()));
+                    return QueryResult(fields, group);
+                }
+
+                byte[] bytes;
+                try { bytes = ByteOps.Buffer(query); }
+                catch (InvalidCastException) when (!Builtins.truthy(query))
+                {
+                    string name = Builtins.PyTypeName(Builtins.__type_of(query));
+                    warnings.warn($"Accepting {name} objects with false value in urllib.parse.parse_qsl() is deprecated as of 3.14",
+                        typeof(DeprecationWarning), stacklevel: stackLevel + 1);
+                    return QueryResult(new List<(PyBytes, PyBytes)>(), group);
+                }
+
+                byte[] delimiterBytes = separator is PyBytes binary ? binary.Data : Encode((string)separator, "ascii", "strict");
+                var binaryFields = QueryFields<byte, PyBytes>(bytes, delimiterBytes, (byte)'=', keepBlank, strict, limit,
+                    DecodeQueryBytes, ByteOps.Repr);
+                return QueryResult(binaryFields, group);
+            }
+
+            static PyBytes DecodeQueryBytes(ReadOnlySpan<byte> value)
+            {
+                byte[] bytes = value.ToArray();
+                bytes.AsSpan().Replace((byte)'+', (byte)' ');
+                return new PyBytes(UnquoteBytes(bytes));
+            }
+
+            static List<(TValue Key, TValue Value)> QueryFields<T, TValue>(ReadOnlySpan<T> query, ReadOnlySpan<T> separator,
+                T equal, object? keepBlank, object? strict, object? limit,
+                Func<ReadOnlySpan<T>, TValue> decode, Func<ReadOnlySpan<T>, string> describe)
+                where T : IEquatable<T>
+            {
+                var result = new List<(TValue, TValue)>();
+                if (query.IsEmpty) return result;
+                if (limit != null && Builtins.truthy((object?)Builtins.lt(limit, (long)query.Count(separator) + 1)))
+                    throw new ArgumentException("Max number of fields exceeded");
+
+                foreach (Range range in query.Split(separator))
+                {
+                    var field = query[range];
+                    if (field.IsEmpty && !Builtins.truthy(strict)) continue;
+                    int equalIndex = field.IndexOf(equal);
+                    if (equalIndex < 0 && Builtins.truthy(strict))
+                        throw new ArgumentException("bad query field: " + describe(field));
+
+                    var value = equalIndex < 0 ? ReadOnlySpan<T>.Empty : field[(equalIndex + 1)..];
+                    if (value.IsEmpty && !Builtins.truthy(keepBlank)) continue;
+                    result.Add((decode(equalIndex < 0 ? field : field[..equalIndex]), decode(value)));
+                }
+                return result;
+            }
+
+            static object QueryResult<T>(List<(T Key, T Value)> fields, bool group) where T : notnull
+            {
+                if (!group) return fields;
+                var result = new OrderedDictionary<T, List<T>>();
+                foreach (var (key, value) in fields)
+                {
+                    if (!result.TryGetValue(key, out var values))
+                    {
+                        values = new List<T>();
+                        result.Add(key, values);
+                    }
+                    values.Add(value);
+                }
+                return result;
+            }
 
             static byte[] UnquoteBytes(byte[] data)
             {
@@ -230,12 +331,8 @@ namespace Typhon.Stdlib
                 Encoding codec = Codec(normalized, errors);
                 if (codec is UTF8Encoding && errors is "surrogateescape" or "surrogatepass" or "strict")
                     return ByteOps.DecodeUtf8(data, name, errors);
-                if (codec.CodePage == Encoding.ASCII.CodePage && errors == "surrogateescape")
-                    return string.Create(data.Length, data, (result, bytes) =>
-                    {
-                        for (int i = 0; i < bytes.Length; i++)
-                            result[i] = bytes[i] < 128 ? (char)bytes[i] : (char)(0xdc00 + bytes[i]);
-                    });
+                if (ByteOps.UsesAsciiSurrogateEscape(codec, errors))
+                    return ByteOps.DecodeAsciiSurrogateEscape(data);
                 try { return codec.GetString(data); }
                 catch (DecoderFallbackException e)
                 {

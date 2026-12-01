@@ -169,6 +169,8 @@ namespace Typhon.Compiler.Semantics
                 sig.Parameters.Add(new ParamSig { Name = p.Name, Fit = fit, NarrowTo = narrowTo, IsParams = p.IsParams, IsOptional = p.IsOptional,
                                                   IsPackedArguments = p.GetAttributes().Any(a =>
                                                       a.AttributeClass?.ToDisplayString() == "Typhon.Runtime.PyPackedArgumentsAttribute"),
+                                                  IsKeywordOnly = p.GetAttributes().Any(a =>
+                                                      a.AttributeClass?.ToDisplayString() == "Typhon.Runtime.PyKeywordOnlyAttribute"),
                                                   IsDelegateBase = elem.SpecialType == SpecialType.System_Delegate || elem.SpecialType == SpecialType.System_MulticastDelegate,
                                                               IsArray = !p.IsParams && p.Type is IArrayTypeSymbol,
                                                   BigAccepts = bigAccepts, BigNarrowTo = bigNarrow, IsBigInteger = isBig, TakesFunction = takesFunction,

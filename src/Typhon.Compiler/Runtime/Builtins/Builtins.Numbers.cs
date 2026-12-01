@@ -41,6 +41,8 @@ namespace Typhon.Runtime
             double d => d != 0,
             float f => f != 0,
             decimal m => m != 0,
+            Enum en when Enum.GetUnderlyingType(en.GetType()) == typeof(long) &&
+                         en.GetType().IsDefined(typeof(PySourceAttribute), inherit: false) => Convert.ToInt64(en, Inv) != 0,
             IPyBool pb => pb.__bool__(),
             IPyLen pl => pl.__len__() != 0,
             object value when TryPythonLength(value, out long length) => length != 0,

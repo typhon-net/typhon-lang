@@ -1,0 +1,10 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+print(repr(b"\x82\xff".decode("cp437")))
+data = bytes(range(256))
+decoded = data.decode("cp437")
+print([ord(char) for char in decoded])
+print(decoded.encode("cp437") == data)
+for name in ["CP437", "437", "ibm437", "cspc8codepage437"]:
+    print(name, data.decode(name) == decoded, decoded.encode(name) == data)

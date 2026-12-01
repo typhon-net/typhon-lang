@@ -1,0 +1,9 @@
+True True
+True {'value': 31} True False
+True True False
+True b'new'
+True {'subclass': 2}
+True {'override': 3}
+2 b'unchanged'
+closed sink
+ValueError I/O operation on closed file.

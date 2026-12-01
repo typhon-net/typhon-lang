@@ -1,0 +1,47 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from urllib import parse
+
+
+query = "q=red+blue&empty=&Q=%C3%A9&q=%FF&flag&x=%2B%20&bad=%GG&&"
+print(parse.parse_qsl(query))
+print(parse.parse_qsl(query, keep_blank_values=True))
+print(parse.parse_qs(query, keep_blank_values=True))
+print(parse.parse_qsl("a===b<->key<->=value<->", True, separator="<->"))
+print(parse.parse_qsl("a=1§b=%E9", separator="§", encoding="latin-1"))
+print(parse.parse_qsl("a==%E9;b=x", encoding="latin-1", separator=b";"))
+print(parse.parse_qsl(b"x=%FF;x=;q=a+b", True, separator=b";"))
+print(parse.parse_qs(bytearray(b"x=%FF;X=;x=%20"), True, separator=";"))
+print(parse.parse_qsl(memoryview(b"a=%00&b=%2b%20")))
+print(parse.parse_qsl(None), parse.parse_qsl(""), parse.parse_qsl(b"", max_num_fields=0))
+
+try:
+    parse.parse_qsl("a=1&&b=2", strict_parsing=True)
+except ValueError as error:
+    print(type(error).__name__, str(error))
+
+try:
+    parse.parse_qsl(b"a=x;flag", strict_parsing=True, separator=b";")
+except ValueError as error:
+    print(type(error).__name__, str(error))
+
+try:
+    parse.parse_qsl("a=1&&b=2", max_num_fields=2)
+except ValueError as error:
+    print(type(error).__name__, str(error))
+
+try:
+    parse.parse_qsl(None, separator="")
+except ValueError as error:
+    print(type(error).__name__, str(error))
+
+try:
+    parse.parse_qsl("x=%FF", errors="strict")
+except UnicodeDecodeError as error:
+    print(type(error).__name__)
+
+try:
+    parse.parse_qsl(b"a=1", separator="§")
+except UnicodeEncodeError as error:
+    print(type(error).__name__)

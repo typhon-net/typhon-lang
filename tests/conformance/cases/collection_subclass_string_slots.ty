@@ -1,0 +1,61 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+class Words(list):
+    def __str__(self) -> str:
+        return "words:" + ",".join(self)
+
+
+class Inherited(Words):
+    pass
+
+
+class ReprOnly(list):
+    def __repr__(self) -> str:
+        return "repr-only"
+
+
+class Both(Inherited):
+    def __repr__(self) -> str:
+        return "both-repr"
+
+
+class Override(Both):
+    def __str__(self) -> str:
+        return "override-str"
+
+
+class Labels(dict):
+    def __str__(self) -> str:
+        return "labels"
+
+
+def dynamic_slots(value):
+    print(str(value), repr(value))
+
+
+words = Words()
+words.extend(["alpha", "beta"])
+print(str(words), repr(words), words.__str__())
+dynamic_slots(words)
+inherited = Inherited()
+inherited.append("child")
+print(str(inherited), repr(inherited))
+dynamic_slots(inherited)
+repr_only = ReprOnly()
+repr_only.append("item")
+print(str(repr_only), repr(repr_only))
+dynamic_slots(repr_only)
+both = Both()
+both.append("both")
+print(str(both), repr(both))
+dynamic_slots(both)
+overridden = Override()
+overridden.append("item")
+print(str(overridden), repr(overridden))
+dynamic_slots(overridden)
+labels = Labels()
+labels["item"] = 3
+print(str(labels), repr(labels))
+dynamic_slots(labels)
+print(str(["plain"]), repr(["plain"]))

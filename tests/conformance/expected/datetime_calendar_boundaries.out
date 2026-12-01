@@ -1,0 +1,43 @@
+1 0001-01-01 1 0 1 1 1 1
+59 0001-02-28 59 2 3 1 9 3
+60 0001-03-01 60 3 4 1 9 4
+146097 0400-12-31 146097 6 7 400 52 7
+146098 0401-01-01 146098 0 1 401 1 1
+3652059 9999-12-31 3652059 4 5 9999 52 5
+0 ValueError ordinal must be >= 1
+-1 ValueError ordinal must be >= 1
+3652060 ValueError year must be in 1..9999, not 10000
+3652425 ValueError year must be in 1..9999, not 10000
+3652426 ValueError year must be in 1..9999, not 10001
+400000000 ValueError year must be in 1..9999, not 1095163
+2147483647 ValueError year must be in 1..9999, not 5879611
+2147483648 OverflowError Python int too large to convert to C int
+-2147483649 OverflowError Python int too large to convert to C int
+(1, 1, 1) 0001-01-01
+(1, 52, 7) 0001-12-30
+(9999, 52, 5) 9999-12-31
+(9999, 52, 6) ValueError year must be in 1..9999, not 10000
+(9999, 52, 7) ValueError year must be in 1..9999, not 10000
+(0, 0, 0) ValueError year must be in 1..9999, not 0
+(10000, 0, 0) ValueError year must be in 1..9999, not 10000
+(2021, 53, 8) ValueError Invalid week: 53
+(2020, 53, 8) ValueError Invalid weekday: 8 (range is [1, 7])
+(2020, 0, 1) ValueError Invalid week: 0
+(2020, 54, 1) ValueError Invalid week: 54
+(2147483648, 1, 1) OverflowError Python int too large to convert to C int
+(1, 2147483648, 1) OverflowError Python int too large to convert to C int
+(0, -2147483649, 1) OverflowError Python int too large to convert to C int
+(2020, 53, 2147483648) OverflowError Python int too large to convert to C int
+0001-W01-1 0001-01-01
+0001-W52-7 0001-12-30
+0000-W01-1 ValueError Invalid isoformat string: '0000-W01-1'
+9999-W52-5 9999-12-31
+9999-W52-6 ValueError year must be in 1..9999, not 10000
+9999-W52-7 ValueError year must be in 1..9999, not 10000
+datetime 2021-01-01T00:00:00
+0 None
+0000 00 1 ValueError year must be in 1..9999, not 0
+0001 00 0 0001-01-07T00:00:00
+9999 365 9999-12-31T00:00:00
+9999 366 ValueError year must be in 1..9999, not 10000
+9999-W52-6 ValueError year must be in 1..9999, not 10000

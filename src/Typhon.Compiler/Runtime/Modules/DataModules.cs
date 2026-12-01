@@ -118,10 +118,17 @@ namespace Typhon.Runtime
         public override string ToString() => $"<_io.StringIO object at 0x{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this):x}>";
     }
 
+    internal interface IPyArrayBuffer
+    {
+        string TypeCode { get; }
+        PyBytes tobytes();
+    }
+
     /// <summary>array.array: a list of numbers of one type code ('d', 'f' → float; 'b', 'i', 'l', 'q', ... → int; 'u' → str).</summary>
-    internal sealed class PyArray<T> : List<T>, IPyRepr
+    internal sealed class PyArray<T> : List<T>, IPyRepr, IPyArrayBuffer
     {
         public readonly string typecode;
+        string IPyArrayBuffer.TypeCode => typecode;
         public PyArray(string typecode) { this.typecode = typecode; }
         public PyArray(string typecode, IEnumerable<T> items) : base(items) { this.typecode = typecode; }
         /// <summary>Bytes per item, like CPython's C types (C long is 8 bytes on Linux and macOS, 4 on Windows; wchar_t 4 / 2).</summary>
@@ -211,6 +218,7 @@ namespace Typhon.Stdlib
     using System.Collections;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Numerics;
     using System.Reflection;
     using Typhon.Runtime;
 
@@ -503,7 +511,9 @@ namespace Typhon.Stdlib
         public static PyArray<double> __array_d(string typecode, IEnumerable? initializer = null)
             => new PyArray<double>(typecode, initializer == null ? Enumerable.Empty<double>() : initializer.Cast<object?>().Select(x => Convert.ToDouble(x, System.Globalization.CultureInfo.InvariantCulture)));
         public static PyArray<long> __array_l(string typecode, IEnumerable? initializer = null)
-            => new PyArray<long>(typecode, initializer == null ? Enumerable.Empty<long>() : initializer.Cast<object?>().Select(x => Convert.ToInt64(x, System.Globalization.CultureInfo.InvariantCulture)));
+            => new PyArray<long>(typecode, initializer == null ? Enumerable.Empty<long>() : initializer.Cast<object?>()
+                .Select(value => value is BigInteger integer ? checked((long)integer) :
+                    Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)));
         public static PyArray<string> __array_u(string typecode, IEnumerable? initializer = null)
             => new PyArray<string>(typecode, initializer == null ? Enumerable.Empty<string>() : initializer.Cast<object?>().Select(x => x?.ToString() ?? ""));
         /// <summary>array(typecode, initializer) with a type code known only at run time.</summary>
