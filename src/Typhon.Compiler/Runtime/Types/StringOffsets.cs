@@ -29,6 +29,21 @@ namespace Typhon.Runtime
             Length = text.Length - (pairs?.Count ?? 0);
         }
 
+        // Python counts a paired surrogate as one character, but retains lone surrogates.
+        public static int CountCodePoints(ReadOnlySpan<char> text)
+        {
+            int pairs = 0;
+            for (int i = 0; i < text.Length;)
+            {
+                int next = text[i..].IndexOfAnyInRange('\uD800', '\uDBFF');
+                if (next < 0) break;
+                i += next;
+                if (i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { pairs++; i++; }
+                i++;
+            }
+            return text.Length - pairs;
+        }
+
         public int ToCodeUnit(int index) => index + CountPairsBefore(index, codePoints: true);
         public int ToCodePoint(int index) => index - CountPairsBefore(index, codePoints: false);
         public bool IsBoundary(int index) => _pairs == null || _pairs.BinarySearch(index - 1) < 0;

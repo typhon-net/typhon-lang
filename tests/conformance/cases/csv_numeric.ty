@@ -1,0 +1,20 @@
+import csv
+
+def show(label: str, lines: list[str], quoting: int):
+    try:
+        reader = csv.reader(lines, quoting=quoting)
+        for row in reader:
+            print(label, repr(row), [type(value).__name__ for value in row], reader.line_num)
+    except Exception as e:
+        print(label, type(e).__name__, str(e))
+
+show('nonnumeric', ['1,2.5,"text",\n', '-0.0,"",3e2,\n'], csv.QUOTE_NONNUMERIC)
+show('strings', ['1,2.5,"text",\n', '-0.0,"",3e2,\n'], csv.QUOTE_STRINGS)
+show('invalid', ['oops'], csv.QUOTE_NONNUMERIC)
+show('underscore', ['1__0'], csv.QUOTE_STRINGS)
+show('special', ['nan,inf,-Infinity,1_000'], csv.QUOTE_NONNUMERIC)
+print('explicit-next', repr(next(csv.reader(['2,"hi",'], quoting=csv.QUOTE_STRINGS))))
+rows = csv.DictReader(['1,"hello",\n', '2,"world",\n'], fieldnames=['number', 'text', 'empty'], quoting=csv.QUOTE_STRINGS)
+for row in rows:
+    print('dict', repr(row), [type(v).__name__ for v in row.values()])
+print('dict-default', repr(list(csv.DictReader(['a,b\n', 'x,y\n']))))

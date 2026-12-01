@@ -1,0 +1,10 @@
+from typing import Any
+
+def typed(value: str) -> int:
+    return len(value)
+
+def late(value: Any) -> int:
+    return len(value)
+
+for value in ["", "ascii", "\ud7ff", "\ud800", "\udbff", "\udc00", "\udfff", "\ue000", "\ud800x", "x\udbff", "\U0001f600", "x\U0001f600y"]:
+    print(typed(value), late(value))

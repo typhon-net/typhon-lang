@@ -1,0 +1,59 @@
+125.0 125.0 125.0
+-0.5 -0.5 -0.5
+12.0 12.0 12.0
+inf inf inf
+-0.0 -0.0 -0.0
+1000.0 1000.0 1000.0
+1.234 1.234 1.234
+0.123 0.123 0.123
+1.0 1.0 1.0
+inf inf inf
+-inf -inf -inf
+False False False
+False False False
+True True True
+could not convert string to float: '1__0'
+could not convert string to float: '1__0'
+could not convert string to float: '1__0'
+could not convert string to float: '_1'
+could not convert string to float: '_1'
+could not convert string to float: '_1'
+could not convert string to float: '1_'
+could not convert string to float: '1_'
+could not convert string to float: '1_'
+could not convert string to float: '1_.0'
+could not convert string to float: '1_.0'
+could not convert string to float: '1_.0'
+could not convert string to float: '1._0'
+could not convert string to float: '1._0'
+could not convert string to float: '1._0'
+could not convert string to float: '1_e2'
+could not convert string to float: '1_e2'
+could not convert string to float: '1_e2'
+could not convert string to float: '1e_2'
+could not convert string to float: '1e_2'
+could not convert string to float: '1e_2'
+could not convert string to float: '1e+_2'
+could not convert string to float: '1e+_2'
+could not convert string to float: '1e+_2'
+could not convert string to float: '+_1'
+could not convert string to float: '+_1'
+could not convert string to float: '+_1'
+could not convert string to float: 'n_an'
+could not convert string to float: 'n_an'
+could not convert string to float: 'n_an'
+could not convert string to float: '1 2'
+could not convert string to float: '1 2'
+could not convert string to float: '1 2'
+could not convert string to float: '0x10'
+could not convert string to float: '0x10'
+could not convert string to float: '0x10'
+could not convert string to float: '1,000'
+could not convert string to float: '1,000'
+could not convert string to float: '1,000'
+could not convert string to float: '1\x00'
+could not convert string to float: '1\x00'
+could not convert string to float: '1\x00'
+could not convert string to float: '\x1c1'
+could not convert string to float: '\x1c1'
+could not convert string to float: '\x1c1'

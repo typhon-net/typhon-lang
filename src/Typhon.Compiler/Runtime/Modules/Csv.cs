@@ -19,8 +19,16 @@ namespace Typhon.Runtime
     using System.Text;
     using Typhon.Stdlib;
 
+    internal static partial class Builtins
+    {
+        public static dynamic next(CsvReader reader) => reader.__next__();
+        public static dynamic next(CsvReader reader, object? defaultValue) => reader.MoveNext() ? reader.Current : defaultValue!;
+        public static dynamic next(CsvDictReader reader) => reader.__next__();
+        public static dynamic next(CsvDictReader reader, object? defaultValue) => reader.MoveNext() ? reader.Current : defaultValue!;
+    }
+
     /// <summary>A reader returned by csv.reader(): yields each record as a list of str.</summary>
-    internal sealed class CsvReader : IEnumerable<List<string>>, IEnumerator<List<string>>
+    internal sealed class CsvReader : IEnumerable<object>, IEnumerator<object>
     {
         enum State { StartRecord, StartField, EscapedChar, InField, InQuotedField, EscapeInQuotedField, QuoteInQuotedField, EatCrnl, AfterEscapedCrnl }
         const int Eol = -2;
@@ -29,9 +37,11 @@ namespace Typhon.Runtime
         public readonly csv.Dialect dialect;
         public long line_num;
         State _state = State.StartRecord;
-        List<string>? _fields, _current;
+        IList? _fields;
+        object? _current;
         readonly StringBuilder _field = new StringBuilder();
         bool _unquoted = true;
+        long _fieldLength;
 
         public CsvReader(IEnumerable<string> lines, csv.Dialect dialect)
         {
@@ -41,19 +51,23 @@ namespace Typhon.Runtime
 
         void SaveField()
         {
-            string? f = _field.ToString();
-            if (_unquoted && f.Length == 0 && (dialect.quoting == csv.QUOTE_NOTNULL || dialect.quoting == csv.QUOTE_STRINGS)) f = null;
-            else if (_unquoted && f.Length > 0 && (dialect.quoting == csv.QUOTE_NONNUMERIC || dialect.quoting == csv.QUOTE_STRINGS))
-                throw new NotSupportedException("Typhon: a csv.reader with quoting=QUOTE_NONNUMERIC or QUOTE_STRINGS (CPython makes unquoted fields floats; rows here are lists of str)");
-            _fields!.Add(f!);
+            string text = _field.ToString();
+            object? value = text;
+            if (_unquoted && text.Length == 0 && (dialect.quoting == csv.QUOTE_NOTNULL || dialect.quoting == csv.QUOTE_STRINGS)) value = null;
+            else if (_unquoted && text.Length > 0 && (dialect.quoting == csv.QUOTE_NONNUMERIC || dialect.quoting == csv.QUOTE_STRINGS))
+                value = Builtins.@float(text);
+            _fields!.Add(value!);
             _field.Clear();
+            _fieldLength = 0;
             _unquoted = true;
         }
 
         void AddChar(int c)
         {
-            if (_field.Length >= csv.FieldLimit) throw new csv.Error($"field larger than field limit ({csv.FieldLimit})");
-            _field.Append((char)c);
+            if (_fieldLength >= csv.FieldLimit) throw new csv.Error($"field larger than field limit ({csv.FieldLimit})");
+            _fieldLength++;
+            if (c > char.MaxValue) _field.Append(char.ConvertFromUtf32(c));
+            else _field.Append((char)c);
         }
 
         bool Is(int c, string? ch) => ch != null && ch.Length == 1 && c == ch[0];
@@ -119,12 +133,18 @@ namespace Typhon.Runtime
         }
 
         /// <summary>The next record, or null at the end of the input (Reader_iternext).</summary>
-        List<string>? Next()
+        object? Next()
         {
-            _fields = new List<string>();
+            _fields = dialect.quoting is csv.QUOTE_NONNUMERIC or csv.QUOTE_STRINGS ? new List<object>() : new List<string>();
             _field.Clear();
+            _fieldLength = 0;
             _unquoted = true;
             _state = State.StartRecord;
+            Span<char> stops = stackalloc char[4];
+            // A stop character that is a surrogate could otherwise split a pair.
+            bool scalarStops = char.IsSurrogate(dialect.delimiter[0]) ||
+                dialect.quotechar != null && char.IsSurrogate(dialect.quotechar[0]) ||
+                dialect.escapechar != null && char.IsSurrogate(dialect.escapechar[0]);
             do
             {
                 if (!_lines.MoveNext())
@@ -139,7 +159,39 @@ namespace Typhon.Runtime
                 }
                 string line = _lines.Current ?? throw new csv.Error("iterator should return strings, not NoneType (the file should be opened in text mode)");
                 line_num++;
-                foreach (char ch in line) Process(ch);
+                for (int i = 0; i < line.Length;)
+                {
+                    // Only bulk-copy runs after the state machine has entered a field.
+                    // Delimiters and escapes still pass through Process unchanged.
+                    if (!scalarStops && line.Length - i >= 32 && (_state == State.InField || _state == State.InQuotedField))
+                    {
+                        int count = 0;
+                        if (_state == State.InField)
+                        {
+                            stops[count++] = '\r';
+                            stops[count++] = '\n';
+                            stops[count++] = dialect.delimiter[0];
+                        }
+                        else if (dialect.quoting != csv.QUOTE_NONE && dialect.quotechar != null)
+                            stops[count++] = dialect.quotechar[0];
+                        if (dialect.escapechar != null) stops[count++] = dialect.escapechar[0];
+                        int run = count == 0 ? line.Length - i : line.AsSpan(i).IndexOfAny(stops[..count]);
+                        if (run < 0) run = line.Length - i;
+                        if (run > 0)
+                        {
+                            int characters = StringOffsets.CountCodePoints(line.AsSpan(i, run));
+                            if (_fieldLength + characters > csv.FieldLimit)
+                                throw new csv.Error($"field larger than field limit ({csv.FieldLimit})");
+                            _field.Append(line, i, run);
+                            _fieldLength += characters;
+                            i += run;
+                            continue;
+                        }
+                    }
+                    int c = char.IsSurrogatePair(line, i) ? char.ConvertToUtf32(line, i) : line[i];
+                    i += c > char.MaxValue ? 2 : 1;
+                    Process(c);
+                }
                 Process(Eol);
             } while (_state != State.StartRecord);
             var r = _fields;
@@ -147,13 +199,14 @@ namespace Typhon.Runtime
             return r;
         }
 
-        public List<string> __next__() => Next() ?? throw new StopIteration();
-        public List<string> Current => _current!;
+        public dynamic __next__() => Next() ?? throw new StopIteration();
+        public dynamic Current => _current!;
+        object IEnumerator<object>.Current => _current!;
         object IEnumerator.Current => _current!;
         public bool MoveNext() { _current = Next(); return _current != null; }
         public void Reset() => throw new NotSupportedException();
         public void Dispose() { }
-        public IEnumerator<List<string>> GetEnumerator() => this;
+        public IEnumerator<object> GetEnumerator() => this;
         IEnumerator IEnumerable.GetEnumerator() => this;
         public override string ToString() => $"<_csv.reader object at 0x{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this):x12}>";
     }
@@ -272,15 +325,15 @@ namespace Typhon.Runtime
     }
 
     /// <summary>csv.DictReader: each record as a dict keyed by the field names (the first record unless given).</summary>
-    internal sealed class CsvDictReader : IEnumerable<OrderedDictionary<string, string>>, IEnumerator<OrderedDictionary<string, string>>
+    internal sealed class CsvDictReader : IEnumerable<object>, IEnumerator<object>
     {
-        List<string>? _fieldnames;
+        IList? _fieldnames;
         public readonly CsvReader reader;
         public readonly object? restkey;
         public readonly string? restval;
         public readonly object dialect;
         public long line_num;
-        OrderedDictionary<string, string>? _current;
+        object? _current;
 
         internal CsvDictReader(IEnumerable<string>? fieldnames, object? restkey, string? restval, object? dialect, CsvReader reader)
         {
@@ -291,24 +344,24 @@ namespace Typhon.Runtime
             this.dialect = dialect ?? "excel";
         }
 
-        public List<string>? fieldnames
+        public dynamic fieldnames
         {
             get
             {
-                if (_fieldnames == null && reader.MoveNext()) _fieldnames = reader.Current;
+                if (_fieldnames == null && reader.MoveNext()) _fieldnames = (IList)reader.Current;
                 line_num = reader.line_num;
                 return _fieldnames;
             }
             set => _fieldnames = value;
         }
 
-        public OrderedDictionary<string, string> __next__() => MoveNext() ? _current! : throw new StopIteration();
+        public dynamic __next__() => MoveNext() ? _current! : throw new StopIteration();
 
         public bool MoveNext()
         {
             if (line_num == 0) _ = fieldnames;
             if (!reader.MoveNext()) return false;
-            var row = reader.Current;
+            IList row = (IList)reader.Current;
             line_num = reader.line_num;
             while (row.Count == 0)
             {
@@ -316,22 +369,28 @@ namespace Typhon.Runtime
                 row = reader.Current;
                 line_num = reader.line_num;
             }
-            var names = fieldnames ?? new List<string>();
-            var d = new OrderedDictionary<string, string>();
-            for (int i = 0; i < Math.Min(names.Count, row.Count); i++) d[names[i]] = row[i];
+            IList names = (IList)(fieldnames ?? new List<string>());
+            bool mixed = reader.dialect.quoting is csv.QUOTE_NONNUMERIC or csv.QUOTE_STRINGS;
+            IDictionary d = mixed ? new OrderedDictionary<object, object>(PyKeyComparer.Instance!) : new OrderedDictionary<string, string>();
+            object Key(object? key) => mixed ? PyNoneDictKey.Store(key!) : key!;
+            for (int i = 0; i < Math.Min(names.Count, row.Count); i++) d[Key(names[i])] = row[i];
             if (names.Count < row.Count)
-                throw new NotSupportedException("Typhon: a csv.DictReader row with more fields than fieldnames (its values are str; CPython puts a list of the extra fields under restkey)");
+            {
+                if (!mixed) throw new NotSupportedException("Typhon: a csv.DictReader row with more fields than fieldnames (its values are str; CPython puts a list of the extra fields under restkey)");
+                d[Key(restkey)] = row.Cast<object>().Skip(names.Count).ToList();
+            }
             else
-                for (int i = row.Count; i < names.Count; i++) d[names[i]] = restval!;
+                for (int i = row.Count; i < names.Count; i++) d[Key(names[i])] = restval!;
             _current = d;
             return true;
         }
 
-        public OrderedDictionary<string, string> Current => _current!;
+        public dynamic Current => _current!;
+        object IEnumerator<object>.Current => _current!;
         object IEnumerator.Current => _current!;
         public void Reset() => throw new NotSupportedException();
         public void Dispose() { }
-        public IEnumerator<OrderedDictionary<string, string>> GetEnumerator() => this;
+        public IEnumerator<object> GetEnumerator() => this;
         IEnumerator IEnumerable.GetEnumerator() => this;
         public override string ToString() => $"<csv.DictReader object at 0x{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this):x12}>";
     }
@@ -376,6 +435,8 @@ namespace Typhon.Runtime
 namespace Typhon.Stdlib
 {
     using System;
+    using System.Reflection;
+    using System.Runtime.InteropServices;
     using System.Collections;
     using System.Collections.Generic;
     using System.Linq;
@@ -409,9 +470,15 @@ namespace Typhon.Stdlib
 
             readonly string? _class;
 
-            public Dialect(string delimiter = ",", string? quotechar = "\"", string? escapechar = null, bool doublequote = true,
-                           bool skipinitialspace = false, string lineterminator = "\r\n", long quoting = QUOTE_MINIMAL, bool strict = false)
-                : this(delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict, null) { }
+            public Dialect([Optional, DefaultParameterValue(",")] string delimiter,
+                [Optional, DefaultParameterValue("\"")] string? quotechar,
+                [Optional, DefaultParameterValue(null)] string? escapechar,
+                [Optional, DefaultParameterValue(true)] bool doublequote,
+                           [Optional, DefaultParameterValue(false)] bool skipinitialspace,
+                               [Optional, DefaultParameterValue("\r\n")] string lineterminator,
+                               [Optional] object? quoting,
+                               [Optional, DefaultParameterValue(false)] bool strict)
+                : this(delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, ParseQuoting(quoting) ?? QUOTE_MINIMAL, strict, null) { }
 
             public Dialect(object dialect) : this(ReadDialect(dialect)) { }
 
@@ -479,8 +546,16 @@ namespace Typhon.Stdlib
             ["excel"] = excel, ["excel-tab"] = excel_tab, ["unix"] = unix_dialect,
         };
 
-        public static void register_dialect(string name, object? dialect = null, string delimiter = Unset, string? quotechar = Unset, string? escapechar = Unset,
-                                            bool? doublequote = null, bool? skipinitialspace = null, string lineterminator = Unset, long? quoting = null, bool? strict = null)
+        public static void register_dialect(string name,
+            [Optional, DefaultParameterValue(null)] object? dialect,
+            [Optional, DefaultParameterValue(Unset)] string delimiter,
+            [Optional, DefaultParameterValue(Unset)] string? quotechar,
+            [Optional, DefaultParameterValue(Unset)] string? escapechar,
+                                            [Optional] bool? doublequote,
+                                                [Optional] bool? skipinitialspace,
+                                                [Optional, DefaultParameterValue(Unset)] string lineterminator,
+                                                [Optional] object? quoting,
+                                                [Optional] bool? strict)
         {
             Registry[name] = Resolve(dialect, delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict);
         }
@@ -502,15 +577,25 @@ namespace Typhon.Stdlib
                 throw new InvalidCastException($"\"{key}\" must be a string");
             }
             object? quoting = Attr("quoting", excel.quoting);
-            if (quoting is not (long or int)) throw new InvalidCastException("\"quoting\" must be an integer");
+            long validatedQuoting = ParseQuoting(quoting) ?? excel.quoting;
             return new Dialect(Text("delimiter", excel.delimiter)!, Text("quotechar", excel.quotechar),
                 Text("escapechar", excel.escapechar), Builtins.truthy(Attr("doublequote", excel.doublequote)),
                 Builtins.truthy(Attr("skipinitialspace", excel.skipinitialspace)),
-                Text("lineterminator", excel.lineterminator)!, Convert.ToInt64(quoting), Builtins.truthy(Attr("strict", excel.strict)));
+                Text("lineterminator", excel.lineterminator)!, validatedQuoting, Builtins.truthy(Attr("strict", excel.strict)));
+        }
+
+        // CSV accepts exact Python ints, not bool, int subclasses, or __index__ objects.
+        // Missing is distinct from an explicitly supplied None.
+        static long? ParseQuoting(object? value)
+        {
+            if (ReferenceEquals(value, Missing.Value)) return null;
+            if (value is not (int or long or global::System.Numerics.BigInteger))
+                throw new InvalidCastException("\"quoting\" must be an integer");
+            return checked((int)Builtins.@int(value));
         }
 
         static Dialect Resolve(object? dialect, string delimiter, string? quotechar, string? escapechar, bool? doublequote, bool? skipinitialspace,
-                               string lineterminator, long? quoting, bool? strict)
+                               string lineterminator, object? quoting, bool? strict)
         {
             var baseDialect = dialect switch
             {
@@ -519,31 +604,62 @@ namespace Typhon.Stdlib
                 Dialect d => d,
                 _ => ReadDialect(dialect),
             };
-            return baseDialect.With(delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict);
+            return baseDialect.With(delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, ParseQuoting(quoting), strict);
         }
 
-        public static CsvReader reader(IEnumerable<string> csvfile, object? dialect = null, string delimiter = Unset, string? quotechar = Unset,
-                                       string? escapechar = Unset, bool? doublequote = null, bool? skipinitialspace = null, string lineterminator = Unset,
-                                       long? quoting = null, bool? strict = null) =>
+        public static CsvReader reader(IEnumerable<string> csvfile,
+            [Optional, DefaultParameterValue(null)] object? dialect,
+            [Optional, DefaultParameterValue(Unset)] string delimiter,
+            [Optional, DefaultParameterValue(Unset)] string? quotechar,
+                                       [Optional, DefaultParameterValue(Unset)] string? escapechar,
+                                           [Optional] bool? doublequote,
+                                           [Optional] bool? skipinitialspace,
+                                           [Optional, DefaultParameterValue(Unset)] string lineterminator,
+                                       [Optional] object? quoting,
+                                           [Optional] bool? strict) =>
             new CsvReader(csvfile, Resolve(dialect, delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict));
 
-        public static CsvWriter writer(object csvfile, object? dialect = null, string delimiter = Unset, string? quotechar = Unset,
-                                       string? escapechar = Unset, bool? doublequote = null, bool? skipinitialspace = null, string lineterminator = Unset,
-                                       long? quoting = null, bool? strict = null) =>
+        public static CsvWriter writer(object csvfile,
+            [Optional, DefaultParameterValue(null)] object? dialect,
+            [Optional, DefaultParameterValue(Unset)] string delimiter,
+            [Optional, DefaultParameterValue(Unset)] string? quotechar,
+                                       [Optional, DefaultParameterValue(Unset)] string? escapechar,
+                                           [Optional] bool? doublequote,
+                                           [Optional] bool? skipinitialspace,
+                                           [Optional, DefaultParameterValue(Unset)] string lineterminator,
+                                       [Optional] object? quoting,
+                                           [Optional] bool? strict) =>
             new CsvWriter(csvfile, Resolve(dialect, delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict));
 
         /// <summary>csv.DictReader: each record as a dict keyed by the field names (the first record unless given).</summary>
-        public static CsvDictReader DictReader(IEnumerable<string> f, IEnumerable<string>? fieldnames = null, object? restkey = null, string? restval = null,
-                                               object? dialect = null, string delimiter = Unset, string? quotechar = Unset, string? escapechar = Unset,
-                                               bool? doublequote = null, bool? skipinitialspace = null, string lineterminator = Unset, long? quoting = null,
-                                               bool? strict = null) =>
+        public static CsvDictReader DictReader(IEnumerable<string> f,
+            [Optional, DefaultParameterValue(null)] IEnumerable<string>? fieldnames,
+            [Optional, DefaultParameterValue(null)] object? restkey,
+            [Optional, DefaultParameterValue(null)] string? restval,
+                                               [Optional, DefaultParameterValue(null)] object? dialect,
+                                                   [Optional, DefaultParameterValue(Unset)] string delimiter,
+                                                   [Optional, DefaultParameterValue(Unset)] string? quotechar,
+                                                   [Optional, DefaultParameterValue(Unset)] string? escapechar,
+                                               [Optional] bool? doublequote,
+                                                   [Optional] bool? skipinitialspace,
+                                                   [Optional, DefaultParameterValue(Unset)] string lineterminator,
+                                                   [Optional] object? quoting,
+                                               [Optional] bool? strict) =>
             new CsvDictReader(fieldnames, restkey, restval, dialect, reader(f, dialect, delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict));
 
         /// <summary>csv.DictWriter: writes dicts as records in the order of fieldnames.</summary>
-        public static CsvDictWriter DictWriter(object f, IEnumerable<string> fieldnames, object? restval = null, string extrasaction = "raise",
-                                               object? dialect = null, string delimiter = Unset, string? quotechar = Unset, string? escapechar = Unset,
-                                               bool? doublequote = null, bool? skipinitialspace = null, string lineterminator = Unset, long? quoting = null,
-                                               bool? strict = null) =>
+        public static CsvDictWriter DictWriter(object f, IEnumerable<string> fieldnames,
+            [Optional, DefaultParameterValue(null)] object? restval,
+            [Optional, DefaultParameterValue("raise")] string extrasaction,
+                                               [Optional, DefaultParameterValue(null)] object? dialect,
+                                                   [Optional, DefaultParameterValue(Unset)] string delimiter,
+                                                   [Optional, DefaultParameterValue(Unset)] string? quotechar,
+                                                   [Optional, DefaultParameterValue(Unset)] string? escapechar,
+                                               [Optional] bool? doublequote,
+                                                   [Optional] bool? skipinitialspace,
+                                                   [Optional, DefaultParameterValue(Unset)] string lineterminator,
+                                                   [Optional] object? quoting,
+                                               [Optional] bool? strict) =>
             new CsvDictWriter(fieldnames, restval, extrasaction, writer(f, dialect, delimiter, quotechar, escapechar, doublequote, skipinitialspace, lineterminator, quoting, strict));
     }
 }

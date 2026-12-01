@@ -61,6 +61,7 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `binascii` | Wrapped Base64 payload encoding, short Base64 header encoding, flat Base64 decoding | 32, 2,048, 32 |
 | `zipfile` | Read stored and deflated members, append a member, list filenames | 64, 64, 64, 256 |
 | `base64` | URL-safe tokens, padded and unpadded buffers, standard buffers, alternate symbols, strict malformed inputs, and other supported bases | 8,192, 128, 128, 128, 512, 1,024, 128, 128, 128, 128, 128, 128 |
+| `csv` | Read short rows, long unquoted fields, quoted multiline fields, and escaped delimiters | 512, 512, 512, 512 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,

@@ -1,0 +1,79 @@
+# typhon: int=bigint
+#:pylib-source csv
+import csv
+import io
+from enum import IntEnum
+from typing import Any
+
+class Q(IntEnum):
+    MINIMAL = 0
+    NONNUMERIC = 2
+
+class IndexOnly:
+    def __index__(self):
+        return 2
+
+class IntChild(int):
+    pass
+
+class DialectBool(csv.excel):
+    quoting = True
+
+class DialectEnum(csv.excel):
+    quoting = Q.NONNUMERIC
+
+def check(label: str, mode: Any):
+    try:
+        print(label, list(csv.reader(["2"], quoting=mode)))
+    except Exception as error:
+        print(label, type(error).__name__)
+
+print("omitted", list(csv.reader(["2"])))
+check("false", False)
+check("true", True)
+check("enum", Q.NONNUMERIC)
+check("int", 2)
+check("none", None)
+check("index", IndexOnly())
+check("int-child", IntChild(2))
+check("invalid", 7)
+check("c-int-overflow", 2147483648)
+try:
+    check("huge", 1 << 100)
+except Exception as error:
+    print("huge", type(error).__name__)
+for name, dialect in [("dialect-bool", DialectBool), ("dialect-enum", DialectEnum)]:
+    try:
+        print(name, list(csv.reader(["2"], dialect)))
+    except Exception as error:
+        print(name, type(error).__name__)
+for label, mode in [("writer-none", None), ("writer-bool", True), ("writer-enum", Q.NONNUMERIC)]:
+    try:
+        output = io.StringIO()
+        csv.writer(output, quoting=mode).writerow(["2"])
+        print(label, repr(output.getvalue()))
+    except Exception as error:
+        print(label, type(error).__name__)
+
+
+csv.register_dialect("typhon_quoting_boundary")
+print("register-omitted", csv.get_dialect("typhon_quoting_boundary").quoting)
+csv.unregister_dialect("typhon_quoting_boundary")
+try:
+    csv.register_dialect("typhon_quoting_boundary", quoting=None)
+except Exception as error:
+    print("register-none", type(error).__name__)
+
+print("dict-reader-omitted", list(csv.DictReader(["a\n", "2\n"])))
+try:
+    csv.DictReader(["a\n", "2\n"], quoting=None)
+except Exception as error:
+    print("dict-reader-none", type(error).__name__)
+
+target = io.StringIO()
+csv.DictWriter(target, ["a"]).writerow({"a": "2"})
+print("dict-writer-omitted", repr(target.getvalue()))
+try:
+    csv.DictWriter(io.StringIO(), ["a"], quoting=None)
+except Exception as error:
+    print("dict-writer-none", type(error).__name__)

@@ -238,6 +238,8 @@ namespace Typhon.Compiler.Emit
             }
             string iter = EmitIterationSource(f.Iter, f.IsAsync, out bool lateAsync);
             bool lateItems = iter.StartsWith(Rt("__iter_dyn") + "(");
+            if (!traced && !f.IsAsync && lateItems)
+                iter = Rt("__iter_loop_dyn") + iter.Substring(Rt("__iter_dyn").Length);
             if (traced)
                 iter = $"global::Typhon.Runtime.PyTracing.Iterate({iter}, {_scope.TraceToken}, {f.Line})";
             string kw = f.IsAsync ? "await foreach" : "foreach";
@@ -248,20 +250,21 @@ namespace Typhon.Compiler.Emit
                 // (an iterable of unknown type is iterated through __iter_dyn: its items are late-bound)
                 string loopType = lateAsync || IsDynamicallyDispatched(f.Iter) || lateItems
                     ? "dynamic" : IterElementType(IterableType(f.Iter));
+                string foreachType = iterType == "global::Typhon.Runtime.CsvReader" ? "dynamic" : "var";
                 if (IsInline(f, n.Id) && AssignsName(f.Body, n.Id))
                 {
                     string item = NewTmp("it");
                     string wider = ConflictType(n.Id);
                     SetType(n.Id, wider ?? loopType);
-                    _w.Line($"{kw} (var {item} in {iter})");
+                    _w.Line($"{kw} ({foreachType} {item} in {iter})");
                     string storage = wider ?? (loopType == "dynamic" ? "dynamic" : "var");
                     EmitBlock(f.Body, $"{storage} {Esc(n.Id)} = {item};");
                 }
-                else if (IsInline(f, n.Id)) { SetType(n.Id, loopType); _w.Line($"{kw} (var {Esc(n.Id)} in {iter})"); EmitBlock(f.Body); }
+                else if (IsInline(f, n.Id)) { SetType(n.Id, loopType); _w.Line($"{kw} ({foreachType} {Esc(n.Id)} in {iter})"); EmitBlock(f.Body); }
                 else
                 {
                     string t = NewTmp();
-                    _w.Line($"{kw} (var {t} in {iter})");
+                    _w.Line($"{kw} ({foreachType} {t} in {iter})");
                     EmitBlock(f.Body, $"{EmitName(n)} = {t};");
                 }
                 return;

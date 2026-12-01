@@ -1,0 +1,22 @@
+omitted [['2']]
+false TypeError
+true TypeError
+enum TypeError
+int [[2.0]]
+none TypeError
+index TypeError
+int-child TypeError
+invalid TypeError
+c-int-overflow OverflowError
+huge OverflowError
+dialect-bool TypeError
+dialect-enum TypeError
+writer-none TypeError
+writer-bool TypeError
+writer-enum TypeError
+register-omitted 0
+register-none TypeError
+dict-reader-omitted [{'a': '2'}]
+dict-reader-none TypeError
+dict-writer-omitted '2\r\n'
+dict-writer-none TypeError

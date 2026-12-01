@@ -1,0 +1,31 @@
+import csv
+
+SHORT = ['a,b,c,d,e,f\n', 'one,two,three,four\n', '\n']
+LONG = [('abcdefghij' * 32) + ',' + ('0123456789' * 32) + '\n']
+QUOTED = ['"' + ('abcdefghij' * 32) + '\n', ('0123456789' * 32) + '",tail\n']
+ESCAPED = [('abcdefghij' * 16) + '\\,' + ('0123456789' * 16) + ',tail\n']
+
+def verify(case: str):
+    if case == 'short':
+        return list(csv.reader(SHORT))
+    if case == 'long':
+        return list(csv.reader(LONG))
+    if case == 'quoted':
+        return list(csv.reader(QUOTED))
+    return list(csv.reader(ESCAPED, escapechar='\\'))
+
+def workload(case: str, repetitions: int) -> int:
+    total = 0
+    for i in range(repetitions):
+        if case == 'short':
+            rows = csv.reader(SHORT)
+        elif case == 'long':
+            rows = csv.reader(LONG)
+        elif case == 'quoted':
+            rows = csv.reader(QUOTED)
+        else:
+            rows = csv.reader(ESCAPED, escapechar='\\')
+        for row in rows:
+            for field in row:
+                total += len(field)
+    return total

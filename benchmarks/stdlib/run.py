@@ -53,6 +53,7 @@ CASES = {
     "base64": {"url-token": 8192, "url-buffer": 128, "url-unpadded": 128, "standard-buffer": 128,
                "altchars": 512, "strict-malformed": 1024, "base16": 128, "base32": 128,
                "base32hex": 128, "ascii85": 128, "base85": 128, "z85": 128},
+    "csv": {"short": 512, "long": 512, "quoted": 512, "escaped": 512},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 SOURCE_DEPENDENCIES = {"pathlib": ("glob",)}

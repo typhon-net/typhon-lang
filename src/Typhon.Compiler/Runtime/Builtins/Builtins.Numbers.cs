@@ -88,17 +88,35 @@ namespace Typhon.Runtime
             PyBytes or PyByteArray => checked((long)ParseByteInteger(o)), _ => checked((long)IntFromProtocol(o)),
         };
 
-        public static double @float(string s)
+        public static double @float(string s) => TryParseFloatLiteral(s.AsSpan().Trim(), out double value) ? value
+            : throw new ArgumentException($"could not convert string to float: {repr(s)}");
+
+        static bool TryParseFloatLiteral(ReadOnlySpan<char> literal, out double value)
         {
-            switch (s.Trim().ToLowerInvariant())
+            // .NET parses ordinary decimal literals directly, but also accepts trailing NULs.
+            if (literal.IndexOf('\0') < 0 && TryParseDecimalFloat(literal, out value)) return true;
+            string normalized = NormalizeDecimalLiteral(literal.ToString());
+            if (ComplexText.FloatLiteral.IsMatch(normalized))
+                return TryParseDecimalFloat(normalized.Replace("_", ""), out value);
+            value = default;
+            return false;
+        }
+
+        static bool TryParseDecimalFloat(ReadOnlySpan<char> literal, out double value)
+        {
+            if (double.TryParse(literal, NumberStyles.Float, Inv, out value))
             {
-                case "inf": case "+inf": case "infinity": case "+infinity": return double.PositiveInfinity;
-                case "-inf": case "-infinity": return double.NegativeInfinity;
-                case "nan": case "+nan": return Math.CopySign(double.NaN, 1.0);
-                case "-nan": return Math.CopySign(double.NaN, -1.0);
-                default: return double.TryParse(s.Trim().Replace("_", ""), NumberStyles.Float, Inv, out var v) ? v
-                    : throw new ArgumentException($"could not convert string to float: {repr(s)}");
+                if (double.IsNaN(value)) value = Math.CopySign(value, literal[0] == '-' ? -1.0 : 1.0);
+                return true;
             }
+            if (literal.Equals("inf", StringComparison.OrdinalIgnoreCase) ||
+                literal.Equals("+inf", StringComparison.OrdinalIgnoreCase))
+                value = double.PositiveInfinity;
+            else if (literal.Equals("-inf", StringComparison.OrdinalIgnoreCase))
+                value = double.NegativeInfinity;
+            else
+                return false;
+            return true;
         }
         public static double @float(double d) => d;
         public static double @float(object o)

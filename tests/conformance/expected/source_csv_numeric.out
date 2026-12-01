@@ -1,0 +1,11 @@
+nonnumeric [1.0, 2.5, 'text', ''] ['float', 'float', 'str', 'str'] 1
+nonnumeric [-0.0, '', 300.0, ''] ['float', 'str', 'float', 'str'] 2
+strings [1.0, 2.5, 'text', None] ['float', 'float', 'str', 'NoneType'] 1
+strings [-0.0, '', 300.0, None] ['float', 'str', 'float', 'NoneType'] 2
+invalid ValueError could not convert string to float: 'oops'
+underscore ValueError could not convert string to float: '1__0'
+special [nan, inf, -inf, 1000.0] ['float', 'float', 'float', 'float'] 1
+explicit-next [2.0, 'hi', None]
+dict {'number': 1.0, 'text': 'hello', 'empty': None} ['float', 'str', 'NoneType']
+dict {'number': 2.0, 'text': 'world', 'empty': None} ['float', 'str', 'NoneType']
+dict-default [{'a': 'x', 'b': 'y'}]

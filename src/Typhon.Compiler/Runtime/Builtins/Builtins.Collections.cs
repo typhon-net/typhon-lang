@@ -23,10 +23,19 @@ namespace Typhon.Runtime
 
     internal static partial class Builtins
     {
+        static class StringLengthSearch
+        {
+            internal static readonly System.Buffers.SearchValues<char> HighSurrogates =
+                System.Buffers.SearchValues.Create(string.Create(0x400, 0, static (span, _) =>
+                {
+                    for (int i = 0; i < span.Length; i++) span[i] = (char)(0xd800 + i);
+                }));
+        }
+
         public static long len(string s)
         {
             int length = s.Length;
-            if (!s.AsSpan().ContainsAnyInRange('\ud800', '\udbff')) return length;
+            if (!s.AsSpan().ContainsAny(StringLengthSearch.HighSurrogates)) return length;
             for (int i = 0; i < s.Length; i++)
             {
                 if (!char.IsSurrogatePair(s, i)) continue;

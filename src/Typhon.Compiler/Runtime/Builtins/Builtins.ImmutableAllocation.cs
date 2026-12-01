@@ -85,13 +85,7 @@ namespace Typhon.Runtime
             CheckUnaryAllocation("float", args.Length, keywords);
             if (args.Length == 0) return 0.0;
             object? source = args[0];
-            if (AllocationString(source) is string text)
-            {
-                string literal = NormalizeDecimalLiteral(text.Trim());
-                if (!ComplexText.FloatLiteral.IsMatch(literal))
-                    throw new ArgumentException($"could not convert string to float: {repr(text)}");
-                return @float(literal);
-            }
+            if (AllocationString(source) is string text) return @float(text);
             if (source is byte[] managedBytes) return @float(bytes(managedBytes));
             if (source is PyBytes or PyByteArray or global::memoryview) return @float(source);
             return ConvertRealNumber(source) ??

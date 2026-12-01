@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import struct
+from typing import Any
+
+
+def parse_direct(text: str) -> float:
+    return float(text)
+
+
+def parse_late(value: Any) -> float:
+    return float(value)
+
+
+parse_value = float
+for text in ("  +1.25e+2\t", "-.5", "12.", "1e9999", "-1e-9999", "1_000",
+             "1_2.3_4e-0_1", "\u00a0+١_٢.３e-𝟚\u2003", "\x851\x85",
+             "Inf", "-Infinity"):
+    print(parse_direct(text), parse_late(text), parse_value(text))
+
+def sign_bit(value: float) -> bool:
+    return bool(struct.pack(">d", value)[0] & 128)
+
+
+for text in ("nAn", "+NaN", "-NaN"):
+    print(sign_bit(parse_direct(text)), sign_bit(parse_late(text)), sign_bit(parse_value(text)))
+
+for invalid in ("1__0", "_1", "1_", "1_.0", "1._0", "1_e2", "1e_2", "1e+_2",
+                "+_1", "n_an", "1 2", "0x10", "1,000", "1\x00", "\x1c1"):
+    for parser in (parse_direct, parse_late, parse_value):
+        try:
+            parser(invalid)
+        except ValueError as error:
+            print(str(error))

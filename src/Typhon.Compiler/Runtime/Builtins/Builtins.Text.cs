@@ -848,6 +848,35 @@ namespace Typhon.Runtime
             ITuple t => Enumerable.Range(0, t.Length).Select(i => t[i]!),
             _ => IteratePythonObject(o),
         };
+        // Preserve Python's position-based mutable-list iteration without allocating
+        // an iterator object; all other values keep the existing dynamic protocol.
+        public static DynamicLoopIterator __iter_loop_dyn(object? value) => new(value);
+        public struct DynamicLoopIterator : IDisposable
+        {
+            readonly IList? _list;
+            readonly IEnumerator<dynamic>? _fallback;
+            int _index;
+            object? _current;
+            public DynamicLoopIterator(object? value)
+            {
+                _list = value is IList list && value is not IDictionary && value is not PyAttrDict ? list : null;
+                _fallback = _list == null ? __iter_dyn(value).GetEnumerator() : null;
+                _index = -1;
+                _current = null;
+            }
+            public DynamicLoopIterator GetEnumerator() => this;
+            public bool MoveNext()
+            {
+                if (_list == null) return _fallback!.MoveNext();
+                _index++;
+                if (_index >= _list.Count) return false;
+                _current = _list[_index];
+                return true;
+            }
+            public dynamic Current => _list == null ? _fallback!.Current : _current!;
+            public void Dispose() => _fallback?.Dispose();
+        }
+
         static IEnumerable<dynamic> IteratePythonObject(object? value)
         {
             var iterator = LookupSourceSpecialMethod(value, "__iter__");
