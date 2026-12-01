@@ -6,10 +6,10 @@ import os
 import socket
 import ssl
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 
 
-def server_exchange(listener, context, completed):
+def server_exchange(listener, context, completed, untrusted_decided):
     # The client tries the trusted certificate first, then the missing CA file.
     for trusted in (True, False):
         connection, _ = listener.accept()
@@ -19,8 +19,12 @@ def server_exchange(listener, context, completed):
             try:
                 with context.wrap_socket(connection, server_side=True) as secure:
                     handshake_completed = True
-                    if secure.recv(4) == b'ping':
+                    if trusted:
+                        assert secure.recv(4) == b'ping'
                         secure.sendall(b'pong')
+                    else:
+                        # Some providers finish locally before the client decides.
+                        assert untrusted_decided.wait(5)
             except (ssl.SSLError, ConnectionResetError):
                 # The rejecting client can close before the TLS alert reaches the server.
                 if trusted or handshake_completed:
@@ -40,20 +44,30 @@ with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
     listener.bind(('127.0.0.1', 0))
     listener.listen()
     completed: list[bool] = []
-    worker = Thread(target=server_exchange, args=(listener, server, completed), daemon=True)
+    untrusted_decided = Event()
+    worker = Thread(target=server_exchange, args=(listener, server, completed, untrusted_decided), daemon=True)
     worker.start()
     os.environ['SSL_CERT_DIR'] = directory
     try:
-        for cafile in (certificate, os.path.join(directory, 'missing.pem')):
+        for trusted, cafile in ((True, certificate), (False, os.path.join(directory, 'missing.pem'))):
             os.environ['SSL_CERT_FILE'] = cafile
             context = ssl.create_default_context()
             with socket.create_connection(listener.getsockname(), timeout=5) as connection:
                 try:
                     with context.wrap_socket(connection, server_hostname='localhost') as secure:
+                        if not trusted:
+                            raise AssertionError('untrusted certificate was accepted')
                         secure.sendall(b'ping')
-                        print(secure.recv(4))
+                        response = secure.recv(4)
+                        assert response == b'pong'
+                        print(response)
                 except ssl.SSLCertVerificationError:
+                    if trusted:
+                        raise
                     print('certificate refused')
+                finally:
+                    if not trusted:
+                        untrusted_decided.set()
     finally:
         worker.join(10)
     assert completed == [True, True]
