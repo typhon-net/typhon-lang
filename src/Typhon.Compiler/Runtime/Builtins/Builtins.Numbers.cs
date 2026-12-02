@@ -573,7 +573,7 @@ namespace Typhon.Runtime
             IndexValueOrNull(value) ??
             throw new InvalidCastException($"'{PyTypeName(__type_of(value))}' object cannot be interpreted as an integer");
 
-        static object? IndexValueOrNull(object? value)
+        internal static object? IndexValueOrNull(object? value)
         {
             if (AsInt(value, out long integer)) return integer;
             if (value is bool flag) return flag ? 1L : 0L;

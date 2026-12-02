@@ -1,0 +1,22 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import argparse
+
+
+parser = argparse.ArgumentParser(prog="arity", add_help=False, color=False, exit_on_error=False)
+pair = parser.add_argument("--pair", nargs=2, metavar=("LEFT", "RIGHT"), help="takes %(nargs)s")
+parser.add_argument("--single", nargs=1, metavar="ITEM")
+print(type(pair.nargs).__name__, pair.nargs)
+print(parser.format_usage().strip())
+print("takes 2" in parser.format_help(), parser.parse_args(["--pair", "left", "right"]).pair)
+try:
+    parser.parse_args(["--single"])
+except argparse.ArgumentError as error:
+    print(str(error))
+
+for name in ("--zero", "zero"):
+    try:
+        parser.add_argument(name, nargs=0)
+    except ValueError as error:
+        print(name, str(error).split(";")[0])

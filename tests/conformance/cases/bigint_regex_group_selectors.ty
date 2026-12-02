@@ -1,0 +1,29 @@
+# typhon: int=bigint
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import re
+from typing import Any
+
+
+class FirstGroup:
+    def __index__(self) -> int:
+        return 1
+
+
+def captured_length(match: Any):
+    return len(match.group(1))
+
+
+text = re.fullmatch(r"A(?P<value>xy)Z", "AxyZ")
+binary = re.fullmatch(rb"A(?P<value>xy)Z", b"AxyZ")
+print(captured_length(text), captured_length(binary))
+print(text.group(1), text[1], text.span(1), binary.group(1), binary.span(1))
+print(text.group(FirstGroup()), text.group("value"), text.group(True))
+
+invalid: list[Any] = [(1 << 32) + 1, 1 << 100, -1, 1.0]
+for selector in invalid:
+    try:
+        print(text.group(selector))
+    except IndexError as error:
+        print(type(error).__name__, str(error))

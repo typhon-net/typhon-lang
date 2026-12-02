@@ -1,0 +1,17 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from late_keyword_method_fixture import Registry
+
+
+def register_options():
+    registry = Registry()
+    commands = registry.add_commands(title="tools")
+    build = commands.add_command("build", help="build a target", color=False)
+    print(build.add_option("--level", type=int, default="7"))
+
+    clean = registry.typed_command("clean", help="remove a target", color=True)
+    print(clean.add_option("--level", type=int, default="2"))
+
+
+register_options()

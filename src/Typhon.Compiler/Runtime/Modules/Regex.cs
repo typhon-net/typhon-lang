@@ -15,6 +15,7 @@ namespace Typhon.Stdlib
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Numerics;
     using System.Runtime.CompilerServices;
     using System.Text;
     using System.Threading;
@@ -432,15 +433,17 @@ namespace Typhon.Stdlib
 
             int Index(object? g)
             {
-                int i = g switch
+                if (g == null) return 0;
+                if (g is string name)
+                    return re.groupindex.TryGetValue(name, out long index)
+                        ? (int)index
+                        : throw new IndexOutOfRangeException("no such group");
+                return Builtins.IndexValueOrNull(g) switch
                 {
-                    null => 0,
-                    string name => re.groupindex.TryGetValue(name, out var ix) ? (int)ix : throw new IndexOutOfRangeException("no such group"),
-                    bool b => b ? 1 : 0,
-                    _ => (int)Convert.ToInt64(g, System.Globalization.CultureInfo.InvariantCulture),
+                    long number when number >= 0 && number <= re.groups => (int)number,
+                    BigInteger number when number >= 0 && number <= re.groups => (int)number,
+                    _ => throw new IndexOutOfRangeException("no such group"),
                 };
-                if (i < 0 || i > re.groups) throw new IndexOutOfRangeException("no such group");
-                return i;
             }
             NetGroup G(object? g) => _m.Groups[Index(g)];
 

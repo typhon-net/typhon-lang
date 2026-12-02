@@ -1,0 +1,47 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import argparse
+
+
+def new_parser():
+    return argparse.ArgumentParser(prog="scan", add_help=False, color=False, exit_on_error=False)
+
+
+def option(label, nargs, args):
+    parser = new_parser()
+    parser.add_argument("--take", nargs=nargs)
+    parser.add_argument("--stop", action="store_true")
+    parser.add_argument("tail", nargs="*")
+    try:
+        values, extras = parser.parse_known_args(args)
+        print(label, values.take, values.stop, values.tail, extras)
+    except argparse.ArgumentError as error:
+        print(label, str(error))
+
+
+option("attached", None, ["--take=first", "rest"])
+option("missing", None, ["--take", "--stop"])
+option("optional-empty", "?", ["--take", "--stop"])
+option("optional-value", "?", ["--take", "item", "--stop"])
+option("star-empty", "*", ["--take", "--stop"])
+option("plus", "+", ["--take", "one", "two", "--stop", "tail"])
+option("plus-empty", "+", ["--take", "--stop"])
+option("fixed", 2, ["--take", "one", "two", "--stop"])
+option("fixed-short", 2, ["--take", "one"])
+option("remainder", argparse.REMAINDER, ["--take", "one", "--stop", "two"])
+option("parser", argparse.PARSER, ["--take", "one", "--stop", "two"])
+
+single = new_parser()
+single.add_argument("-v", action="count", default=0)
+single.add_argument("value", nargs="?")
+for args in (["-vv", "--", "-target"], ["--unknown"], ["--", "--literal"]):
+    values, extras = single.parse_known_args(args)
+    print("single", values.v, values.value, extras)
+
+multiple = new_parser()
+multiple.add_argument("head", nargs="?")
+multiple.add_argument("tail", nargs="+")
+multiple.add_argument("--stop", action="store_true")
+values, extras = multiple.parse_known_args(["--stop", "first", "second"])
+print("multiple", values.head, values.tail, values.stop, extras)

@@ -1,0 +1,6 @@
+int 2
+usage: arity [--pair LEFT RIGHT] [--single ITEM]
+True ['left', 'right']
+argument --single: expected 1 argument
+--zero nargs for store actions must be != 0
+zero nargs for positionals must be != 0

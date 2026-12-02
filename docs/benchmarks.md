@@ -62,6 +62,7 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `zipfile` | Read stored and deflated members, append a member, list filenames | 64, 64, 64, 256 |
 | `base64` | URL-safe tokens, padded and unpadded buffers, standard buffers, alternate symbols, strict malformed inputs, and other supported bases | 8,192, 128, 128, 128, 512, 1,024, 128, 128, 128, 128, 128, 128 |
 | `csv` | Read short rows, long unquoted fields, quoted multiline fields, and escaped delimiters | 512, 512, 512, 512 |
+| `argparse` | Construct a parser and format its usage, parse options, select a subcommand, parse known arguments, format help, handle invalid integer input | 128, 128, 128, 128, 128, 128 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,
@@ -72,6 +73,7 @@ five measured batches per case. Warmed time and .NET calling-thread allocation a
 startup. The first Typhon launch uses an empty script cache and includes compilation. Subsequent startup measurements
 use that cache with the compile server disabled. Buffered file reads use a generated local payload and the warmed OS
 cache. `io` uses CPython's `_pyio` source for the source-backend comparison because `Lib/io.py` forwards to `_io`.
+`argparse` fixes the help width at 80 columns and uses the C locale.
 
 Create a workload fixture and register its fixed cases before changing a module. Compare the measured cases individually
 and use the same inputs and process counts on both builds. Use the module's conformance cases to check public behavior.

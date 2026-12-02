@@ -1,0 +1,75 @@
+import argparse
+
+
+def make_parser():
+    p = argparse.ArgumentParser(prog='forge', description='Build items.', color=False)
+    p.add_argument('-v', '--verbose', action='count', default=0, help='increase detail')
+    p.add_argument('--count', type=int, choices=[1, 2, 3], default=1, help='repeat count')
+    p.add_argument('--tag', action='append', default=[], help='attach a tag')
+    sub = p.add_subparsers(dest='command', required=True)
+    build = sub.add_parser('build', help='build a target', color=False)
+    build.add_argument('target', help='target name')
+    build.add_argument('--level', type=int, default=0, help='numeric level')
+    clean = sub.add_parser('clean', help='remove a target', color=False)
+    clean.add_argument('target', nargs='?', default='all')
+    return p
+
+
+def verify(case: str):
+    p = make_parser()
+    if case == 'construct':
+        return p.format_usage()
+    if case == 'options':
+        n = p.parse_args(['-vv', '--count', '2', '--tag', 'a', '--tag=b', 'build', 'kit', '--level', '7'])
+        return (n.verbose, n.count, n.tag, n.command, n.target, n.level)
+    if case == 'subcommand':
+        n = p.parse_args(['clean'])
+        return (n.verbose, n.count, n.tag, n.command, n.target)
+    if case == 'known':
+        n, extra = p.parse_known_args(['--unknown', 'clean', 'kit', '--extra', 'value'])
+        return (n.command, n.target, extra)
+    if case == 'help':
+        return p.format_help()
+    try:
+        q = argparse.ArgumentParser(prog='forge', color=False, exit_on_error=False)
+        q.add_argument('--count', type=int)
+        q.parse_args(['--count', 'oops'])
+    except argparse.ArgumentError as e:
+        return str(e)
+    return 'unexpected success'
+
+
+def workload(case: str, repetitions: int) -> int:
+    total = 0
+    if case == 'construct':
+        for i in range(repetitions):
+            p = make_parser()
+            total += len(p.format_usage())
+    elif case == 'options':
+        p = make_parser()
+        for i in range(repetitions):
+            n = p.parse_args(['-vv', '--count', '2', '--tag', 'a', '--tag=b', 'build', 'kit', '--level', '7'])
+            total += n.verbose + n.count + len(n.tag) + len(n.target) + n.level
+    elif case == 'subcommand':
+        p = make_parser()
+        for i in range(repetitions):
+            n = p.parse_args(['clean'])
+            total += n.verbose + n.count + len(n.target)
+    elif case == 'known':
+        p = make_parser()
+        for i in range(repetitions):
+            n, extra = p.parse_known_args(['--unknown', 'clean', 'kit', '--extra', 'value'])
+            total += len(n.target) + len(extra)
+    elif case == 'help':
+        p = make_parser()
+        for i in range(repetitions):
+            total += len(p.format_help())
+    else:
+        p = argparse.ArgumentParser(prog='forge', color=False, exit_on_error=False)
+        p.add_argument('--count', type=int)
+        for i in range(repetitions):
+            try:
+                p.parse_args(['--count', 'oops'])
+            except argparse.ArgumentError as e:
+                total += len(str(e))
+    return total

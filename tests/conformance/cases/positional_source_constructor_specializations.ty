@@ -1,0 +1,39 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+class Token:
+    def __init__(self, label: str):
+        self.label = label
+
+
+class ParseFault(Exception):
+    def __init__(self, token, message):
+        self.token = token
+        self.message = message
+
+    def __str__(self) -> str:
+        return f"{self.token.label}: {self.message}"
+
+
+def from_token(token: Token, message: Any) -> ParseFault:
+    return ParseFault(token, message)
+
+
+def from_message(token: Any, message: str) -> ParseFault:
+    return ParseFault(token, message)
+
+
+def raise_late(token: Any, message: Any):
+    raise ParseFault(token, message)
+
+
+token = Token("build")
+print(str(from_token(token, "typed token")))
+print(str(from_message(token, "typed message")))
+try:
+    raise_late(token, "late operands")
+except ParseFault as error:
+    print(str(error))

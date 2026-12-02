@@ -1,0 +1,27 @@
+class Record:
+    pass
+
+
+class Factory:
+    def create(self, value: str):
+        raise NotImplementedError
+
+
+class ConcreteFactory(Factory):
+    def create(self, value: str):
+        record = Record()
+        setattr(record, "payload", value)
+        return record
+
+
+def report(factory: ConcreteFactory):
+    record = factory.create("stored")
+    print(getattr(record, "payload"), vars(record)["payload"])
+    try:
+        print(record.absent)
+    except AttributeError:
+        print("missing")
+    return (record.payload, getattr(record, "payload"))
+
+
+print(report(ConcreteFactory()))

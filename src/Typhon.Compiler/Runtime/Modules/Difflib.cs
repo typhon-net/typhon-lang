@@ -566,6 +566,12 @@ namespace Typhon.Stdlib
                     yield return line[2..];
         }
 
+        // A Python dictionary iterates its keys, while its CLR generic enumerator yields pairs.
+        public static List<dynamic> get_close_matches<TKey, TValue>(object word, IDictionary<TKey, TValue> possibilities,
+            long n = 3, double cutoff = 0.6) =>
+            get_close_matches<object>(word, possibilities is IDictionary
+                ? Builtins.__iter_dyn(possibilities) : Builtins.keys(possibilities).Cast<object>(), n, cutoff);
+
         public static List<T> get_close_matches<T>(object word, IEnumerable<T> possibilities, long n = 3, double cutoff = 0.6)
         {
             if (n <= 0) throw new ArgumentException("n must be > 0");

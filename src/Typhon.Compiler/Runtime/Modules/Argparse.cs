@@ -231,6 +231,7 @@ namespace Typhon.Stdlib
     using System.Collections.Generic;
     using System.Globalization;
     using System.Linq;
+    using System.Numerics;
     using System.Runtime.CompilerServices;
     using System.Text;
     using System.Text.RegularExpressions;
@@ -249,6 +250,14 @@ namespace Typhon.Stdlib
 
         static bool IsSuppress(object? o) => o is string s && s == SUPPRESS;
         static bool NargsIs(object? nargs, string what) => nargs is string s && s == what;
+
+        // Keep the original value visible on Action. The formatter and regex use Int32 counts.
+        static long? NargsCount(object? nargs) => nargs switch
+        {
+            long count => count,
+            BigInteger count when count >= int.MinValue && count <= int.MaxValue => Builtins.@int(nargs),
+            _ => null,
+        };
 
         /// <summary>A Python int literal is a C# int when boxed as object: Python ints are longs everywhere else.</summary>
         internal static object? Norm(object? v) => v switch
@@ -569,7 +578,7 @@ namespace Typhon.Stdlib
                     // a positional argument
                     if (args.Length == 1 && dest != null) throw new InvalidCastException("dest supplied twice for positional argument, did you mean metavar?");
                     if (required != null) throw new InvalidCastException("'required' is an invalid argument for positionals");
-                    if (nargs is long n0 && n0 == 0) throw new ArgumentException("nargs for positionals must be != 0");
+                    if (NargsCount(nargs) == 0) throw new ArgumentException("nargs for positionals must be != 0");
                     a.dest = args.Length == 1 ? args[0] : dest ?? throw new InvalidCastException("missing dest");
                     a.required = !(NargsIs(nargs, OPTIONAL) || NargsIs(nargs, ZERO_OR_MORE) || NargsIs(nargs, REMAINDER) || IsSuppress(nargs));
                 }
@@ -610,7 +619,7 @@ namespace Typhon.Stdlib
                 switch (kind)
                 {
                     case "store": case "append": case "extend":
-                        if (nargs is long nz && nz == 0)
+                        if (NargsCount(nargs) == 0)
                             throw new ArgumentException(kind == "store"
                                 ? "nargs for store actions must be != 0; if you have nothing to store, actions such as store true or store const may be more appropriate"
                                 : "nargs for append actions must be != 0; if arg strings are not supplying the value to append, the append const action may be more appropriate");
@@ -647,7 +656,7 @@ namespace Typhon.Stdlib
                     }
                     case "parsers": throw new ArgumentException("use add_subparsers() to add subcommands");
                 }
-                if (a.option_strings.Count == 0 && a.nargs is long nn && nn == 0)
+                if (a.option_strings.Count == 0 && NargsCount(a.nargs) == 0)
                     throw new ArgumentException($"action {Builtins.repr(actionArg)} is not valid for positional arguments");
                 // the metavar must fit nargs, and the help string must expand
                 try { Root.ValidationFormatter()._format_args(a, null); }
@@ -1095,7 +1104,7 @@ namespace Typhon.Stdlib
                         else
                         {
                             int start = startIndex + 1;
-                            int argCount = MatchArgument(action, argStringsPattern.Substring(start));
+                            int argCount = MatchArgument(action, argStringsPattern.AsSpan(start));
                             stop = start + argCount;
                             actionTuples.Add((action, argStrings.GetRange(start, argCount), optionString));
                             break;
@@ -1113,7 +1122,7 @@ namespace Typhon.Stdlib
 
                 int ConsumePositionals(int startIndex, string pat, List<string> strings)
                 {
-                    var argCounts = MatchArgumentsPartial(positionals, pat.Substring(startIndex));
+                    var argCounts = MatchArgumentsPartial(positionals, pat, startIndex);
                     for (int k = 0; k < argCounts.Count; k++)
                     {
                         var action = positionals[k];
@@ -1225,26 +1234,41 @@ namespace Typhon.Stdlib
             }
 
             /// <summary>The number of argument strings the action takes from the start of the pattern.</summary>
-            int MatchArgument(Action action, string argStringsPattern)
+            int MatchArgument(Action action, ReadOnlySpan<char> argStringsPattern)
             {
-                var m = Regex.Match(argStringsPattern, "\\A" + NargsPattern(action));
-                if (!m.Success)
+                if (MatchSingleAction(action, argStringsPattern) is not int length)
                 {
                     string msg = action.nargs switch
                     {
                         null => "expected one argument",
                         string s when s == OPTIONAL => "expected at most one argument",
                         string s when s == ONE_OR_MORE => "expected at least one argument",
-                        long n => n == 1 ? $"expected {n} argument" : $"expected {n} arguments",
+                        _ when NargsCount(action.nargs) is long n => n == 1 ? $"expected {n} argument" : $"expected {n} arguments",
                         var o => $"expected {Builtins.str(o)} arguments",
                     };
                     throw new ArgumentError(action, msg);
                 }
-                return m.Groups[1].Length;
+                return length;
             }
 
-            List<int> MatchArgumentsPartial(List<Action> actions, string argStringsPattern)
+            static int? MatchSingleAction(Action action, ReadOnlySpan<char> pattern)
             {
+                // A single action's first capture always covers the entire anchored match.
+                var matches = Regex.EnumerateMatches(pattern, "\\A" + NargsPattern(action));
+                return matches.MoveNext() ? matches.Current.Length : null;
+            }
+
+            List<int> MatchArgumentsPartial(List<Action> actions, string input, int startIndex)
+            {
+                if (actions.Count == 0) return [];
+                if (actions.Count == 1)
+                {
+                    var suffix = input.AsSpan(startIndex);
+                    return MatchSingleAction(actions[0], suffix) is int length &&
+                        (length != 0 || suffix.IsEmpty || suffix[0] != 'O') ? [length] : [];
+                }
+
+                string argStringsPattern = input.Substring(startIndex);
                 for (int i = actions.Count; i > 0; i--)
                 {
                     string pattern = string.Concat(actions.Take(i).Select(NargsPattern));
@@ -1319,7 +1343,7 @@ namespace Typhon.Stdlib
                     string s when s == REMAINDER => option ? "([AO]*)" : "(.*)",
                     string s when s == PARSER => option ? "(A[AO]*)" : "(-*A[-AO]*)",
                     string s when s == SUPPRESS => option ? "()" : "(-*)",
-                    long n => option ? $"([AO]{{{n}}})" : $"((?:-*A){{{n}}}-*)",
+                    _ when NargsCount(action.nargs) is long n => option ? $"([AO]{{{n}}})" : $"((?:-*A){{{n}}}-*)",
                     var o => throw new ArgumentException("invalid nargs value"),
                 };
                 return p;
@@ -1376,11 +1400,12 @@ namespace Typhon.Stdlib
                 if (action.choices == null && action.NameParserMap == null) return;
                 var choices = action.ChoiceValues().ToList();
                 if (choices.Any(c => Builtins.eq(c, value))) return;
-                string msg = $"invalid choice: {Builtins.repr(Builtins.str(value))} (choose from {string.Join(", ", choices.Select(Builtins.str))})";
+                string displayedChoices = string.Join(", ", choices.Select(choice => Builtins.repr(Builtins.str(choice))));
+                string msg = $"invalid choice: {Builtins.repr(Builtins.str(value))} (choose from {displayedChoices})";
                 if (suggest_on_error && value is string sv && choices.All(c => c is string))
                 {
                     var close = CloseMatch(sv, choices.Cast<string>().ToList());
-                    if (close != null) msg = $"invalid choice: {Builtins.repr(sv)}, maybe you meant {Builtins.repr(close)}? (choose from {string.Join(", ", choices.Select(Builtins.str))})";
+                    if (close != null) msg = $"invalid choice: {Builtins.repr(sv)}, maybe you meant {Builtins.repr(close)}? (choose from {displayedChoices})";
                 }
                 throw new ArgumentError(action, msg);
             }
@@ -1806,7 +1831,7 @@ namespace Typhon.Stdlib
                         {
                             string optionString = action.option_strings[0];
                             string optionColor = optionString.Length > 2 ? t.summary_long_option : t.summary_short_option;
-                            if (action.nargs is long n0 && n0 == 0) part = optionColor + action.format_usage() + t.reset;
+                            if (NargsCount(action.nargs) == 0) part = optionColor + action.format_usage() + t.reset;
                             else part = optionColor + optionString + " " + t.summary_label + _format_args(action, DefaultMetavarForOptional(action)) + t.reset;
                             if (!(action.required || required == true || inGroup)) part = "[" + part + "]";
                         }
@@ -1885,7 +1910,7 @@ namespace Typhon.Stdlib
                 if (action.option_strings.Count == 0)
                     return t.action + string.Join(" ", _metavar_formatter(action, DefaultMetavarForPositional(action))(1)) + t.reset;
                 var colored = action.option_strings.Select(s => (s.Length > 2 ? t.long_option : t.short_option) + s + t.reset);
-                if (action.nargs is long n && n == 0) return string.Join(", ", colored);
+                if (NargsCount(action.nargs) == 0) return string.Join(", ", colored);
                 return string.Join(", ", colored) + " " + t.label + _format_args(action, DefaultMetavarForOptional(action)) + t.reset;
             }
 
@@ -1923,8 +1948,9 @@ namespace Typhon.Stdlib
                     case string s when s == REMAINDER: return "...";
                     case string s when s == PARSER: return Need(1)[0] + " ...";
                     case string s when s == SUPPRESS: return "";
-                    case long n: return string.Join(" ", Need((int)n));
-                    default: throw new ArgumentException("invalid nargs value");
+                    default:
+                        if (NargsCount(action.nargs) is long n) return string.Join(" ", Need((int)n));
+                        throw new ArgumentException("invalid nargs value");
                 }
             }
 

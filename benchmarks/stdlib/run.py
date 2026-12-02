@@ -4,6 +4,7 @@
 """Measure fixed standard-library workloads against CPython and Typhon backends."""
 
 import argparse
+from ast import literal_eval
 import hashlib
 import json
 import os
@@ -54,6 +55,8 @@ CASES = {
                "altchars": 512, "strict-malformed": 1024, "base16": 128, "base32": 128,
                "base32hex": 128, "ascii85": 128, "base85": 128, "z85": 128},
     "csv": {"short": 512, "long": 512, "quoted": 512, "escaped": 512},
+    "argparse": {"construct": 128, "options": 128, "subcommand": 128,
+                 "known": 128, "help": 128, "error": 128},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 SOURCE_DEPENDENCIES = {"pathlib": ("glob",)}
@@ -115,13 +118,17 @@ def entry_source(module, cases, backend):
     timestamp = "perf_counter_ns()" if python else "Stopwatch.GetTimestamp()"
     allocation = "-1" if python else "GC.GetAllocatedBytesForCurrentThread()"
     prepare = "    prepare()\n" if module in PREPARE_MODULES else ""
+    verification = 'print("verify", case, verify(case))'
+    if module == "argparse":
+        # Usage and help contain newlines. Preserve them in the line-oriented output.
+        verification = 'print("verify-repr", case, repr(str(verify(case))))'
     return source + "\nimport sys\n" + clock + f'''
 print("provider", getattr({module}, "__file__", None))
 if sys.argv[1] == "work":
 {prepare}    warmups = int(sys.argv[2])
     samples = int(sys.argv[3])
     for case, repetitions in {list(cases.items())!r}:
-        print("verify", case, verify(case))
+        {verification}
         for warmup in range(warmups):
             print("check", case, workload(case, repetitions))
         for sample in range(samples):
@@ -164,7 +171,14 @@ def parse_samples(lines, cases, samples, warmups):
         kind, case, value = line.split(" ", 2)
         if case not in cases:
             raise RuntimeError(f"Unknown benchmark case {case!r}.")
-        if kind == "verify" and case not in outputs:
+        if kind in ("verify", "verify-repr") and case not in outputs:
+            if kind == "verify-repr":
+                try:
+                    value = literal_eval(value)
+                except (SyntaxError, ValueError) as error:
+                    raise RuntimeError(f"Invalid verification output for {case}.") from error
+                if not isinstance(value, str):
+                    raise RuntimeError(f"Invalid verification output for {case}.")
             outputs[case] = hashlib.sha256(value.encode("utf-8")).hexdigest()
         elif kind == "check":
             checks[case].append(int(value))
@@ -213,6 +227,8 @@ def benchmark_module(module, variants, args, library, output):
         environment = os.environ | {"TYPHON_CPYTHON": sys.executable, "TYPHON_PYLIB": str(library), "TYPHON_CACHE": "1",
                                     "TYPHON_CACHE_DIR": str(directory / "cache"), "TYPHON_SERVER": "0",
                                     "DOTNET_NOLOGO": "1", "PYTHONHASHSEED": "0"}
+        if module == "argparse":
+            environment.update(LC_ALL="C", LANGUAGE="C", COLUMNS="80")
         commands[backend] = ([sys.executable, "-I", "-X", "utf8", str(fixture)] if is_python else
                              [str(cli), "run", str(fixture), "--no-server"])
         environments[backend] = environment

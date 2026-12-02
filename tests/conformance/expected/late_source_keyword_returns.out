@@ -1,0 +1,2 @@
+('tools', 'build', 'build a target', False, '--level', True, 7)
+('typed', 'clean', 'remove a target', True, '--level', True, 2)

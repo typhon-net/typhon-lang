@@ -1,0 +1,15 @@
+attached first False ['rest'] []
+missing argument --take: expected one argument
+optional-empty None True [] []
+optional-value item True [] []
+star-empty [] True [] []
+plus ['one', 'two'] True ['tail'] []
+plus-empty argument --take: expected at least one argument
+fixed ['one', 'two'] True [] []
+fixed-short argument --take: expected 2 arguments
+remainder ['one', '--stop', 'two'] False [] []
+parser ['one', '--stop', 'two'] False [] []
+single 2 -target []
+single 0 None ['--unknown']
+single 0 --literal []
+multiple first ['second'] True []

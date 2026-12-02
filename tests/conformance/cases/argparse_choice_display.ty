@@ -1,0 +1,26 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import argparse
+
+
+def report_error(parser: argparse.ArgumentParser, argv: list[str]):
+    try:
+        parser.parse_args(argv)
+    except argparse.ArgumentError as error:
+        print(str(error))
+    else:
+        raise AssertionError("invalid input was accepted")
+
+
+options = argparse.ArgumentParser(prog="options", exit_on_error=False, color=False, suggest_on_error=True)
+options.add_argument("--level", type=int, choices=[1, 2, 3])
+options.add_argument("--word", choices=["don't", 'say "hi"', "line\nbreak"])
+report_error(options, ["--level", "4"])
+report_error(options, ["--word", "dont"])
+
+tool = argparse.ArgumentParser(prog="tool", exit_on_error=False, color=False)
+commands = tool.add_subparsers(dest="command")
+commands.add_parser("build")
+commands.add_parser("clean")
+report_error(tool, ["draft"])

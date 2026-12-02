@@ -501,6 +501,28 @@ namespace Typhon.Compiler.Emit
                     IsRuntimeModuleAttribute(mc)) return "dynamic";
                 if (ot != null && MemberType(ot, mc.Name, method: true) is string objRet) return objRet;
                 if (DotNetResultType(mc.Target, mc.Name, call) is string netRet) return netRet;
+                // Unspecialized source methods can still have a dynamic CLR result.
+                // This includes **kwargs methods and methods in source virtual slots.
+                if (!_m.IsGdScript && ClassKeyOfType(ot, out _) is string sourceKey &&
+                    ClassDefOfKey(sourceKey) is ClassDef sourceClass &&
+                    MethodInHierarchy(sourceClass, mc.Name) is
+                        { Returns: null, IsAsync: false, Decorators.Count: 0, TypeParams.Count: 0, Params.Count: > 0, IsMissingMethodStub: false } sourceMethod)
+                {
+                    var owner = sourceClass.Body.Contains(sourceMethod) ? sourceClass :
+                        MethodFamily(sourceClass).FirstOrDefault(candidate => candidate.Body.Contains(sourceMethod));
+                    if (owner != null)
+                    {
+                        var resolver = ClassDeclarationResolver(owner);
+                        bool uninferred = sourceMethod.Params.Any(parameter => parameter.Kind == ParamKind.KwArgs) ||
+                            !sourceMethod.Name.StartsWith("__", StringComparison.Ordinal) &&
+                            TargetOf(resolver._m, owner, sourceMethod.Name) == null &&
+                            resolver.DotNetBaseMethod(owner, sourceMethod) == null;
+                        if (uninferred && !resolver._m.Ast.MethodDecorators.ContainsKey(sourceMethod) &&
+                            !AstWalker.ContainsOutsideNestedScopes(sourceMethod.Body, node => node is YieldExpr) &&
+                            AstWalker.ContainsOutsideNestedScopes(sourceMethod.Body, node => node is ReturnStmt result && result.Value != null && !IsNone(result.Value)))
+                            return "dynamic";
+                    }
+                }
                 if (PythonMethodType(ot, mc.Name, call) is string pyRet) return pyRet;
                 if (call.Args.Count == 0 && (mc.Name == "items" || mc.Name == "keys" || mc.Name == "values") && DictTypes(ot) is List<string> kv)
                     return mc.Name == "items" ? $"IEnumerable<({kv[0]}, {kv[1]})>" : $"IEnumerable<{(mc.Name == "keys" ? kv[0] : kv[1])}>";

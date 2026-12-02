@@ -383,7 +383,10 @@ namespace Typhon.Compiler.Emit
                 return !method && ClassDefOfKey(key) is ClassDef kc && InheritedFieldType(kc, member) is string inherited && (same || IsPortableType(inherited)) ? inherited : null;
             // a dynamic field is late-bound to C# too (as the class's own fields are: self.cells)
             if (t == "dynamic") return !method ? "dynamic" : null;
-            return same || IsPortableType(t) ? t : null;
+            if (same || IsPortableType(t)) return t;
+            // A source method's return annotation may name a class local to its module.
+            return !_m.IsGdScript && method && ClassDefOfKey(key) is ClassDef owner
+                ? VisibleInferredType(_p.DeclaringModule(owner), t) : null;
         }
 
         /// <summary>The type of a field a Typhon base class declares (self.v1 in a subclass's method), or null.</summary>

@@ -2102,8 +2102,7 @@ namespace Typhon.Compiler.Emit
                 HasCrossedInferredParameters(target) ? target : null;
 
         bool HasCrossedInferredConstructorParameters(CallExpr call)
-            => !_m.IsGdScript && call.Args.Any(arg => arg.Name != null) &&
-                !call.Args.Any(arg => arg.Star || arg.DoubleStar) &&
+            => !_m.IsGdScript && !call.Args.Any(arg => arg.Star || arg.DoubleStar) &&
                 CallTarget(call, out bool constructor) is { InferParams: true } target && constructor &&
                 call.Args.Count == target.Params.Count && call.Args.Any(arg => InferType(arg.Value) == "dynamic") &&
                 !UsesStaticCastsForMixedArguments(call.Args) &&
