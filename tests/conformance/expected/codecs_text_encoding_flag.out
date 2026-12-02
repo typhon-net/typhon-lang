@@ -1,0 +1,15 @@
+utf-8 True
+utf-8-sig True
+utf-16 True
+utf-16-le True
+utf-16-be True
+utf-32 True
+utf-32-le True
+utf-32-be True
+ascii True
+latin-1 True
+cp437 True
+cp1252 True
+idna True
+raw_unicode_escape True
+mutable True True

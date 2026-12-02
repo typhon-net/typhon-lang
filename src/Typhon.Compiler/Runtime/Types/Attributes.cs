@@ -333,6 +333,18 @@ namespace Typhon.Runtime
                 value = PyMetaclasses.Bind(value, o, type);
                 return true;
             }
+            if (name == "__index__" && PrimitiveIndexValueOrNull(o) is object integer)
+            {
+                value = new PyClosure(name, (args, keywords) =>
+                {
+                    if (keywords?.Count > 0)
+                        throw new InvalidCastException($"{name}() takes no keyword arguments");
+                    if (args.Length != 0)
+                        throw new InvalidCastException(PyClosure.ArgCountError(name, 0, 0, args.Length).Message);
+                    return integer;
+                });
+                return true;
+            }
             if (name is ("__getitem__" or "__contains__") &&
                 (o is ITuple || name == "__contains__" && o is System.Collections.IList))
             {
@@ -833,22 +845,22 @@ namespace Typhon.Runtime
 
         static object? ReadMissingInstanceAttribute(object instance, string name)
         {
-            if (FallbackAttributeMethod(instance, name) is MethodInfo getter)
-                return Unwrapped(() => getter.Invoke(instance, [name]));
+            if (FallbackAttributeMethod(instance, name, out var arguments) is MethodInfo getter)
+                return Unwrapped(() => getter.Invoke(instance, arguments));
             throw MissingAttribute(instance, name);
         }
 
         static bool TryFallbackAttribute(object instance, string name, out object? value)
         {
             value = null;
-            if (FallbackAttributeMethod(instance, name) is not MethodInfo getter) return false;
-            try { value = Unwrapped(() => getter.Invoke(instance, [name])); return true; }
+            if (FallbackAttributeMethod(instance, name, out var arguments) is not MethodInfo getter) return false;
+            try { value = Unwrapped(() => getter.Invoke(instance, arguments)); return true; }
             catch (MissingMemberException) { return false; }
         }
 
-        static MethodInfo? FallbackAttributeMethod(object instance, string name) =>
+        static MethodInfo? FallbackAttributeMethod(object instance, string name, out object?[] arguments) =>
             PyArgs.Best(instance.GetType().GetMethods(InstanceMembers).Where(method => method.Name == "__getattr__"),
-                [name], null, out _);
+                [name], null, out arguments);
 
         /// <summary>A generic extension method closed over the receiver's element type (count&lt;T&gt;(this List&lt;T&gt;, T) for a List&lt;long&gt;).</summary>
         static MethodInfo? CloseFor(MethodInfo m, Type receiver)
@@ -1035,7 +1047,7 @@ namespace Typhon.Runtime
 
         static object? ConvertTo(object? v, Type t) =>
             v == null || t.IsInstanceOfType(v) || t == typeof(object) ? v
-            : v is PyInteger ? PyArgs.ConvertArgument(v, t)
+            : v is PyInteger or BigInteger ? PyArgs.ConvertArgument(v, t)
             : System.Convert.ChangeType(v, Nullable.GetUnderlyingType(t) ?? t, System.Globalization.CultureInfo.InvariantCulture);
     }
 }

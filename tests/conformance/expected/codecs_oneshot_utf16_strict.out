@@ -1,0 +1,16 @@
+frozen BOM ('utf-16-be', 'feff0041d800005a', 4, 6, 'illegal UTF-16 surrogate', "'utf-16-be' codec can't decode bytes in position 4-5: illegal UTF-16 surrogate")
+frozen odd ('utf-16-le', '410000', 2, 3, 'truncated data', "'utf-16-le' codec can't decode byte 0x00 in position 2: truncated data")
+little high before normal ('utf-16-le', '41003dd85a00', 2, 4, 'illegal UTF-16 surrogate', "'utf-16-le' codec can't decode bytes in position 2-3: illegal UTF-16 surrogate")
+big high before normal ('utf-16-be', '0041d83d005a', 2, 4, 'illegal UTF-16 surrogate', "'utf-16-be' codec can't decode bytes in position 2-3: illegal UTF-16 surrogate")
+big BOM high plus odd ('utf-16-be', 'feff0041d83dde', 4, 7, 'unexpected end of data', "'utf-16-be' codec can't decode bytes in position 4-6: unexpected end of data")
+little BOM high plus odd ('utf-16-le', 'fffe41003dd800', 4, 7, 'unexpected end of data', "'utf-16-le' codec can't decode bytes in position 4-6: unexpected end of data")
+big lone low ('utf-16-be', '0041de00', 2, 4, 'illegal encoding', "'utf-16-be' codec can't decode bytes in position 2-3: illegal encoding")
+little lone low ('utf-16-le', '410000de', 2, 4, 'illegal encoding', "'utf-16-le' codec can't decode bytes in position 2-3: illegal encoding")
+two highs before odd ('utf-16-le', '41003dd83ed800', 2, 4, 'illegal UTF-16 surrogate', "'utf-16-le' codec can't decode bytes in position 2-3: illegal UTF-16 surrogate")
+explicit BOM in error input ('utf-16-be', 'feff0041de00', 4, 6, 'illegal encoding', "'utf-16-be' codec can't decode bytes in position 4-5: illegal encoding")
+partial BOM ('utf-16-native', 'ff', 0, 1, 'truncated data', "'utf-16-native' codec can't decode byte 0xff in position 0: truncated data")
+no BOM A
+native odd without BOM ('utf-16-native', '410078', 2, 3, 'truncated data', "'utf-16-native' codec can't decode byte 0x78 in position 2: truncated data")
+BOM only '' ''
+explicit BOM text '\ufeff\ufffe' '\ufeff\ufffe'
+nonstrict policy 'A\ufffd' A

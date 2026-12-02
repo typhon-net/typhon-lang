@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def report(label: str, encoding: str, errors: str, data: bytes, via_codecs: bool):
+    try:
+        if via_codecs:
+            value = codecs.decode(data, encoding, errors)
+        else:
+            value = data.decode(encoding, errors)
+        print(label, ascii(value))
+    except UnicodeDecodeError as error:
+        print(label, error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    except (LookupError, TypeError) as error:
+        print(label, type(error).__name__, str(error))
+
+
+for label, encoding, errors, payload in (
+    ("clean", "UTF_8", "audit-missing", b"A\xc3\xa9Z"),
+    ("unknown", "utf8", "audit-missing", b"A\xffZ"),
+    ("escaped", "U8", "surrogateescape", b"A\xe2\x82Z\xff"),
+    ("truncated-sig", "utf_8_sig", "surrogateescape", b"\xef\xbb\xbfA\xf0\x9f\x98"),
+    ("surrogate-sig", "utf_8_sig", "surrogatepass", b"\xef\xbb\xbfA\xed\xa0\x80Z"),
+    ("invalid-sig", "utf_8_sig", "surrogatepass", b"\xef\xbb\xbfA\xe2\x82Z"),
+    ("xml", "u8", "xmlcharrefreplace", b"A\xffZ"),
+    ("name", "utf8", "namereplace", b"A\xffZ"),
+):
+    report(label, encoding, errors, payload, True)
+    report(label, encoding, errors, payload, False)
+
+report("normalized", "utf@@8", "surrogateescape", b"A\xffZ", True)

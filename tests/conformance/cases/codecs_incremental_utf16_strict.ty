@@ -1,0 +1,87 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import sys
+
+native_order = sys.byteorder
+native_encoding = "utf-16-le" if native_order == "little" else "utf-16-be"
+
+def show_state(decoder, order: str, explicit: bool = False):
+    pending, flag = decoder.getstate()
+    if explicit:
+        assert flag == 0
+    elif order == "undetermined":
+        assert flag == 2
+    else:
+        assert flag == (0 if order == native_order else 1)
+    return (pending.hex(), order)
+
+for encoding, frames in [
+    ("utf-16", [("little", "fffe41003dd800de5a00"), ("big", "feff0041d83dde00005a")]),
+    ("utf-16-le", [("little", "41003dd800de5a00")]),
+    ("utf-16-be", [("big", "0041d83dde00005a")]),
+]:
+    factory = codecs.getincrementaldecoder(encoding)
+    print(encoding, factory is codecs.lookup(encoding).incrementaldecoder)
+    explicit = encoding != "utf-16"
+    for order, frame in frames:
+        data = bytes.fromhex(frame)
+        states = []
+        for cut in range(len(data) + 1):
+            decoder = factory()
+            left = decoder.decode(data[:cut])
+            current_order = "undetermined" if not explicit and cut < 2 else order
+            states.append(show_state(decoder, current_order, explicit))
+            restored = codecs.lookup(encoding).incrementaldecoder(errors="strict")
+            restored.setstate(decoder.getstate())
+            right = decoder.decode(data[cut:], final=True)
+            assert left + right == "A\U0001f600Z"
+            assert restored.decode(data[cut:], True) == right
+        print(frame, states)
+        decoder.reset()
+        print("reset", show_state(decoder, order if explicit else "undetermined", explicit))
+
+def attempt(label: str, decoder, data: bytes, final: bool, order: str, explicit: bool = False,
+            native_error: bool = False, normalized_hex: str = ""):
+    try:
+        text = decoder.decode(data, final)
+    except UnicodeDecodeError as error:
+        encoding = error.encoding
+        error_hex = error.object.hex()
+        if native_error:
+            assert encoding == native_encoding
+            encoding = "utf-16-native"
+        if normalized_hex:
+            assert error.object == data
+            error_hex = normalized_hex
+        print(label, encoding, error_hex, error.start, error.end, error.reason, show_state(decoder, order, explicit))
+    else:
+        print(label, ascii(text), show_state(decoder, order, explicit))
+
+decoder = codecs.getincrementaldecoder("utf-16")()
+attempt("empty final", decoder, b"", True, "undetermined")
+attempt("partial BOM", decoder, b"\xff", False, "undetermined")
+attempt("partial final", decoder, b"", True, "undetermined", native_error=True)
+attempt("retry BOM", decoder, b"\xfe", True, "little")
+attempt("second BOM", decoder, b"\xff\xfe", True, "little")
+attempt("pending high", decoder, b"\x3d\xd8", False, "little")
+attempt("incorrect half", decoder, b"Z\0", True, "little")
+attempt("retry pair", decoder, b"\0\xde", True, "little")
+attempt("after final", decoder, b"Z\0", True, "little")
+decoder.reset()
+attempt("same-call malformed", decoder, b"\xfe\xff\xd8\x3d\x00\x41", False, "undetermined")
+attempt("same-call tail", decoder, b"\xfe\xff\xd8\x3d\xde", True, "undetermined")
+attempt("two high halves", decoder, b"\xff\xfe\x3d\xd8\x3e\xd8", False, "undetermined")
+native_odd = bytes.fromhex("410078" if native_order == "little" else "004178")
+attempt("missing BOM", decoder, native_odd, False, "undetermined", normalized_hex="410078")
+attempt("final tail before missing BOM", decoder, native_odd, True, "undetermined",
+        native_error=True, normalized_hex="410078")
+
+little = codecs.getincrementaldecoder("utf-16-le")()
+attempt("explicit BOM", little, b"\xff\xfe\xfe\xff", False, "little", True)
+attempt("lone low", little, b"A\0\0\xde", False, "little", True)
+little.setstate((b"A", 7))
+attempt("explicit restored flag", little, b"\0", True, "little", True)
+decoder.setstate((b"\xff", 7))
+attempt("undetermined restored flag", decoder, b"\xfe", True, "little")

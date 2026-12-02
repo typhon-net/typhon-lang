@@ -1,0 +1,5 @@
+named-spread b'abc'
+missing-empty b'abc'
+valid-empty None b'ab'
+mixed-invalid b'ab'
+module-spread TypeError

@@ -1,0 +1,23 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+
+data = bytearray(b"abc")
+try:
+    data.resize(**{"size": 1})
+except TypeError:
+    print("named-spread", bytes(data))
+try:
+    data.resize(**{})
+except TypeError:
+    print("missing-empty", bytes(data))
+print("valid-empty", data.resize(2, **{}), bytes(data))
+try:
+    data.resize(1, **{"size": 2})
+except TypeError:
+    print("mixed-invalid", bytes(data))
+try:
+    os.readinto(**{"fd": -1, "buffer": bytearray(1)})
+except TypeError:
+    print("module-spread", "TypeError")

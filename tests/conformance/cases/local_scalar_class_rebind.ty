@@ -1,0 +1,38 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+
+class Wrapper:
+    def __init__(self):
+        self.mode = "unset"
+
+
+def try_rebind(mode: str, fail: bool):
+    text = "t" in mode
+    if text:
+        print("before", "text")
+    else:
+        print("before", "binary")
+    try:
+        if fail:
+            raise ValueError("stop")
+        text = Wrapper()
+        result = text
+        text.mode = mode
+        print("after", text.mode, result.mode, text is result)
+    except ValueError:
+        print("except", text)
+
+
+def same_block(mode: str):
+    text = "t" in mode
+    print("same-before", text)
+    text = Wrapper()
+    text.mode = mode
+    print("same-after", text.mode)
+
+
+try_rebind("rt", False)
+try_rebind("rb", False)
+try_rebind("rt", True)
+same_block("wt")

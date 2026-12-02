@@ -1,0 +1,36 @@
+one-shot utf-16-be 0041d800005a
+split utf-16-be 0041 d800 005a 0
+policy utf-16-be ignore 0041005a
+policy utf-16-be replace 0041003f005a
+policy utf-16-be backslashreplace 0041005c00750064003800300030005a
+policy utf-16-be xmlcharrefreplace 00410026002300350035003200390036003b005a
+policy utf-16-be namereplace 0041005c00750064003800300030005a
+one-shot utf-32-le 4100000000d800005a000000
+split utf-32-le 41000000 00d80000 5a000000 0
+policy utf-32-le ignore 410000005a000000
+policy utf-32-le replace 410000003f0000005a000000
+policy utf-32-le backslashreplace 410000005c00000075000000640000003800000030000000300000005a000000
+policy utf-32-le xmlcharrefreplace 41000000260000002300000035000000350000003200000039000000360000003b0000005a000000
+policy utf-32-le namereplace 410000005c00000075000000640000003800000030000000300000005a000000
+raw-two utf-16-be 1 2
+callback utf-16-be wide-raw-two 00415859005a
+raw-four utf-16-be 1 2
+callback utf-16-be wide-raw-four 00415758595a005a
+callback-error utf-16-be wide-nonascii utf-16-be 1 2 surrogates not allowed
+callback-error utf-16-be surrogateescape utf-16-be 1 2 surrogates not allowed
+raw-two utf-32-le 1 2
+callback-error utf-32-le wide-raw-two utf-32-le 1 2 surrogates not allowed
+raw-four utf-32-le 1 2
+callback utf-32-le wide-raw-four 410000005758595a5a000000
+callback-error utf-32-le wide-nonascii utf-32-le 1 2 surrogates not allowed
+callback-error utf-32-le surrogateescape utf-32-le 1 2 surrogates not allowed
+override utf-16-be 1 2
+override-result strict 00410051005a
+override utf-16-be 1 2
+override-result surrogatepass 00410051005a
+unknown-first utf-16 unknown error handler name 'wide-missing-handler' 2
+unknown-next utf-16 True 0
+unknown-valid utf-16 2
+unknown-first utf-32 unknown error handler name 'wide-missing-handler' 2
+unknown-next utf-32 True 0
+unknown-valid utf-32 4

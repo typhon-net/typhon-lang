@@ -218,5 +218,16 @@ namespace Typhon.Compiler.Emit
 
         bool DerivesFromType(string sub, string sup) =>
             ClassKeyOfType(sub, out _) is string sk && ClassDefOfKey(sk) is ClassDef sc && ClassKeyOfType(sup, out _) is string pk && ClassDefOfKey(pk) is ClassDef pc && DerivesFrom(sc, pc);
+
+        bool ProvesSourceClassUnrelatedToNative(ClassDef source, string target, RoslynTypeResolver nativeResolver, int depth = 0)
+        {
+            if (depth >= 20 || IsProtocol(source)) return false;
+            var resolver = ClassDeclarationResolver(source);
+            return (source.BasesBeforeFlattening ?? source.Bases).All(basis =>
+                basis is NameExpr { Id: "object" } && !resolver.IsShadowed("object") ||
+                basis is not SubscriptExpr && resolver.ResolveBase(basis, out var parent, out var metadata) &&
+                (parent != null ? ProvesSourceClassUnrelatedToNative(parent, target, nativeResolver, depth + 1) :
+                    metadata != null && nativeResolver.RuntimeTypeMatches(metadata, target, requireSealed: false) == false));
+        }
     }
 }

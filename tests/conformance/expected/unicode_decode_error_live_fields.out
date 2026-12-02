@@ -1,0 +1,4 @@
+bytes ff5a True 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+ff5a 005a
+'changed' codec can't decode byte 0x5a in position 1: new reason utf-8 0 1 invalid start byte
+TypeError UnicodeError 'object' attribute must be a bytes

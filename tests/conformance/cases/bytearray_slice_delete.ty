@@ -1,0 +1,38 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+class WriteBuffer:
+    def __init__(self, data: bytes):
+        self.pending = bytearray(data)
+
+    def discard(self, n: int):
+        del self.pending[:n]
+
+
+def discard_reverse(data: Any):
+    del data[-1:1:-2]
+
+
+buffer = WriteBuffer(b"abcdefgh")
+alias = buffer.pending
+buffer.discard(2)
+print(alias, alias is buffer.pending)
+del alias[1:-1:2]
+print(alias)
+discard_reverse(alias)
+print(alias)
+del alias[20:40]
+print(alias)
+try:
+    del alias[::0]
+except ValueError as error:
+    print(str(error), alias)
+del alias[:]
+print(alias)
+
+large_step = bytearray(b"abcde")
+del large_step[1::9223372036854775807]
+print(large_step)

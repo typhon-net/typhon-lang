@@ -35,6 +35,8 @@ namespace Typhon.Compiler.Emit
         bool MayHaveVirtualSubclasses(string meta, ClassDef c) =>
             c != null ? HasVirtualSubclasses(c) :
                 meta is "Typhon.Stdlib.enum+Enum" or "Typhon.Stdlib.enum+IntEnum" or MappingMeta or MutableMappingMeta or "Typhon.Stdlib.os_+PathLike" or
+                    "Typhon.Stdlib.io+IOBase" or "Typhon.Stdlib.io+RawIOBase" or
+                    "Typhon.Stdlib.io+BufferedIOBase" or "Typhon.Stdlib.io+TextIOBase" or
                     "Typhon.Stdlib.types+MethodType" or
                     "Typhon.Stdlib.collections+abc+Sequence" or "Typhon.Stdlib.collections+abc+MutableSequence" or
                     "Typhon.Stdlib.collections+abc+Generator" or "Typhon.Stdlib.collections+abc+Coroutine" or
@@ -1741,7 +1743,7 @@ namespace Typhon.Compiler.Emit
             string call = $"{Rt("__invoke_kw")}((object?){Paren(callable)}, [{args}], {kwargs})";
             string bridgeModifiers = modifiers.Replace(" async", "");
             if (bridgeModifiers.StartsWith("public ") &&
-                SurfaceVisibility("public", inheritedSignature.ReturnType, inheritedSignature.Params) == "internal")
+                SurfaceVisibility("public", inheritedSignature) == "internal")
                 bridgeModifiers = "internal " + bridgeModifiers.Substring("public ".Length);
             string bridge = $"{bridgeModifiers} {inheritedSignature.ReturnType} {name}({inheritedSignature.Params})";
             LineDirective(method);
@@ -1878,7 +1880,7 @@ namespace Typhon.Compiler.Emit
             if (!_m.IsGdScript && f.HidesBaseMethod) _w.Line("[global::Typhon.Runtime.PyHidesBaseMethod]");
             if (HasUserMetaclass(ctx.Def) && HasDecorator(f.Decorators, "abstractmethod"))
                 _w.Line("[global::Typhon.Runtime.PyAbstractMethod]");
-            mods = MemberSurfaceModifiers(f, ctx, mods, sig.ReturnType, sig.Params);
+            mods = MemberSurfaceModifiers(f, ctx, mods, sig.ReturnType, sig.ParameterTypes);
             bool decorated = _m.Ast.MethodDecorators.TryGetValue(f, out var decorators);
             if (decorated) { mods = isStatic ? "internal static" : "internal"; if (f.IsAsync && !sig.IsGenerator) mods += " async"; }
             string methodName = decorated ? Decorators.UndecoratedPrefix + f.Name : f.Name;
@@ -2027,9 +2029,10 @@ namespace Typhon.Compiler.Emit
             _w.Close();
         }
 
-        string MemberSurfaceModifiers(FunctionDef member, ClassContext ctx, string modifiers, string type, string parameters = null)
+        string MemberSurfaceModifiers(FunctionDef member, ClassContext ctx, string modifiers, string type, IEnumerable<string> parameterTypes = null)
         {
-            if (SurfaceVisibility("public", type, parameters) != "internal") return modifiers;
+            if (SurfaceVisibility("public", parameterTypes?.Prepend(type).ToArray() ?? new[] { type }) != "internal")
+                return modifiers;
             bool overrides = modifiers.Contains(" override");
             if (modifiers.StartsWith("public "))
             {

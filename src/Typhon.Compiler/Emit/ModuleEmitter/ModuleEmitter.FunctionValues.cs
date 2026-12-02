@@ -711,10 +711,11 @@ namespace Typhon.Compiler.Emit
             var resolver = owner == _cls?.Def ? this : ClassDeclarationResolver(owner);
             if (method.IsAsync || resolver._m.Ast.MethodDecorators.ContainsKey(method)) return false;
             var locals = LocalsAnalyzer.Analyze(method.Body, method.Params.Select(parameter => parameter.Name), null);
-            return !locals.HasYield && (method.Returns != null
-                ? resolver.MapType(method.Returns, method, isReturn: true) == "void"
-                : !locals.HasValueReturn && !resolver.ImplicitMethodResultIsDynamic(method, owner) &&
-                    resolver.DotNetBaseMethod(owner, method)?.ReturnsDynamic != true);
+            if (locals.HasYield) return false;
+            if (method.Returns != null) return resolver.MapType(method.Returns, method, isReturn: true) == "void";
+            if (locals.HasValueReturn || resolver.ImplicitMethodResultIsDynamic(method, owner)) return false;
+            var nativeSlot = resolver.DotNetBaseMethod(owner, method);
+            return nativeSlot?.ReturnsDynamic != true && !NativeObjectReturnSlot(nativeSlot);
         }
 
         /// <summary>A lambda bound to a local name: Func&lt;T..., R&gt; when its calls give the parameter types, else a delegate of dynamic values.</summary>

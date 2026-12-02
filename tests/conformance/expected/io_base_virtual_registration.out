@@ -1,0 +1,10 @@
+before False False
+register True True True True
+general True False
+raw True True True False
+buffered True True False
+text True True False
+repeat True
+non-class Can only register classes
+cycle Refusing to create an inheritance cycle
+native True b'data'

@@ -11,6 +11,7 @@
 namespace Typhon.Runtime
 {
     using System;
+    using System.Buffers;
     using System.Collections;
     using System.Collections.Generic;
     using System.Diagnostics;
@@ -1003,7 +1004,7 @@ namespace Typhon.Runtime
             }
             return (parts1 < 0 ? s.Split(sep) : s.Split(sep, parts1)).ToList();
         }
-        public static List<string> splitlines(this string s) => s.Replace("\r\n", "\n").Split('\n').ToList() is var l && l.Count > 0 && l[^1] == "" ? l.Take(l.Count - 1).ToList() : s.Replace("\r\n", "\n").Split('\n').ToList();
+        public static List<string> splitlines(this string s) => splitlines(s, false);
         public static string join<T>(this string sep, IEnumerable<T> items) =>
             string.Join(sep, items.Select((item, index) => JoinItem(item, index)));
         public static string join(this string sep, [PyPositionalOnly] object? items) => join(sep, __iter_dyn(items));
@@ -1185,20 +1186,26 @@ namespace Typhon.Runtime
             }
             return cased;
         }
+        static class SplitLineBreaks
+        {
+            internal static readonly SearchValues<char> Values = SearchValues.Create("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029");
+        }
+
         public static List<string> splitlines(this string s, bool keepends)
         {
-            if (!keepends) return s.splitlines();
-            var r = new List<string>(); int start = 0;
-            for (int i = 0; i < s.Length; i++)
+            var result = new List<string>();
+            int start = 0;
+            while (start < s.Length)
             {
-                if (s[i] == '\n' || s[i] == '\r')
-                {
-                    int end = s[i] == '\r' && i + 1 < s.Length && s[i + 1] == '\n' ? i + 2 : i + 1;
-                    r.Add(s.Substring(start, end - start)); start = end; i = end - 1;
-                }
+                int relative = s.AsSpan(start).IndexOfAny(SplitLineBreaks.Values);
+                if (relative < 0) { result.Add(s.Substring(start)); break; }
+                int boundary = start + relative;
+                int end = boundary + 1;
+                if (s[boundary] == '\r' && end < s.Length && s[end] == '\n') end++;
+                result.Add(s.Substring(start, (keepends ? end : boundary) - start));
+                start = end;
             }
-            if (start < s.Length) r.Add(s.Substring(start));
-            return r;
+            return result;
         }
         public static Dictionary<long, string?> maketrans(string from, string to, string? delete = null)
         {

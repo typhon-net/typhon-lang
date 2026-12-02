@@ -1,0 +1,41 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+class Sink:
+    def __init__(self):
+        self.events = []
+
+    def write(self, data):
+        self.events.append(("write", data))
+
+    def seek(self, offset, whence=0):
+        self.events.append(("seek", offset, whence))
+
+    def close(self):
+        self.events.append(("close",))
+
+def use_sink(stream: Any):
+    stream.write(b"x")
+    stream.seek(2)
+
+sink = Sink()
+use_sink(sink)
+sink.close()
+print(sink.events)
+
+class TypedSink:
+    def __init__(self):
+        self.events = []
+
+    def add(self, value: int):
+        self.events.append(("value", value))
+
+    def close(self):
+        self.events.append(("close", 0))
+
+typed_sink = TypedSink()
+typed_sink.add(7)
+typed_sink.close()
+print(typed_sink.events)

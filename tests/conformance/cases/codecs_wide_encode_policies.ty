@@ -1,0 +1,62 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+value = "A" + chr(0xd800) + "Z"
+for name in ("utf-16-be", "utf-32-le"):
+    print("one-shot", name, codecs.encode(value, name, "surrogatepass").hex())
+    encoder = codecs.getincrementalencoder(name)("surrogatepass")
+    print("split", name, encoder.encode("A", False).hex(),
+          encoder.encode(chr(0xd800), False).hex(), encoder.encode("Z", True).hex(), encoder.getstate())
+    for policy in ("ignore", "replace", "backslashreplace", "xmlcharrefreplace", "namereplace"):
+        print("policy", name, policy, value.encode(name, policy).hex())
+
+
+def raw_two(error: UnicodeEncodeError):
+    print("raw-two", error.encoding, error.start, error.end)
+    return b"XY", error.end
+
+
+def raw_four(error: UnicodeEncodeError):
+    print("raw-four", error.encoding, error.start, error.end)
+    return b"WXYZ", error.end
+
+
+def text_nonascii(error: UnicodeEncodeError):
+    return "é", error.end
+
+
+def override(error: UnicodeEncodeError):
+    print("override", error.encoding, error.start, error.end)
+    return "Q", error.end
+
+
+codecs.register_error("wide-raw-two", raw_two)
+codecs.register_error("wide-raw-four", raw_four)
+codecs.register_error("wide-nonascii", text_nonascii)
+for name in ("utf-16-be", "utf-32-le"):
+    for policy in ("wide-raw-two", "wide-raw-four", "wide-nonascii", "surrogateescape"):
+        try:
+            print("callback", name, policy, codecs.encode(value, name, policy).hex())
+        except UnicodeEncodeError as error:
+            print("callback-error", name, policy, error.encoding, error.start, error.end, error.reason)
+
+for policy in ("strict", "surrogatepass"):
+    original = codecs.lookup_error(policy)
+    try:
+        codecs.register_error(policy, override)
+        print("override-result", policy, codecs.encode(value, "utf-16-be", policy).hex())
+    finally:
+        codecs.register_error(policy, original)
+
+for name in ("utf-16", "utf-32"):
+    encoder = codecs.getincrementalencoder(name)("wide-missing-handler")
+    try:
+        encoder.encode(chr(0xd800), False)
+    except LookupError as error:
+        print("unknown-first", name, str(error), encoder.getstate())
+    first = encoder.encode("A", True)
+    bom = codecs.BOM_UTF16 if name == "utf-16" else codecs.BOM_UTF32
+    print("unknown-next", name, first.startswith(bom), encoder.getstate())
+    print("unknown-valid", name, len(encoder.encode("Z", False)))

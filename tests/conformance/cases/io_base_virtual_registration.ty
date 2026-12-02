@@ -1,0 +1,47 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+
+
+class General:
+    pass
+
+
+class Raw:
+    pass
+
+
+class RawChild(Raw):
+    pass
+
+
+class Buffered:
+    pass
+
+
+class Text:
+    pass
+
+
+print("before", isinstance(Raw(), io.RawIOBase), issubclass(Text, io.TextIOBase))
+print("register", io.IOBase.register(General) is General, io.RawIOBase.register(Raw) is Raw,
+      io.BufferedIOBase.register(Buffered) is Buffered, io.TextIOBase.register(Text) is Text)
+print("general", isinstance(General(), io.IOBase), isinstance(General(), io.RawIOBase))
+print("raw", isinstance(Raw(), io.RawIOBase), issubclass(RawChild, io.IOBase),
+      isinstance(RawChild(), io.RawIOBase), issubclass(Raw, io.BufferedIOBase))
+print("buffered", isinstance(Buffered(), io.IOBase), isinstance(Buffered(), io.BufferedIOBase),
+      issubclass(Buffered, io.TextIOBase))
+print("text", isinstance(Text(), io.IOBase), isinstance(Text(), io.TextIOBase),
+      issubclass(Text, io.RawIOBase))
+print("repeat", io.RawIOBase.register(Raw) is Raw)
+try:
+    io.IOBase.register(General())
+except TypeError as error:
+    print("non-class", str(error))
+try:
+    io.RawIOBase.register(io.IOBase)
+except RuntimeError as error:
+    print("cycle", str(error))
+with io.BytesIO(b"data") as stream:
+    print("native", isinstance(stream, io.BufferedIOBase), stream.read())

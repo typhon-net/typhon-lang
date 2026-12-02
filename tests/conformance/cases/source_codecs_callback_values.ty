@@ -1,0 +1,18 @@
+#:pylib-source codecs
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+def handler(error):
+    return ("named", error.end)
+
+name = "typhon-source-codecs-callback-test"
+error = UnicodeDecodeError("utf-8", b"A\xffZ", 1, 2, "invalid start byte")
+codecs.register_error(name, handler)
+named = codecs.lookup_error(name)
+print(named is handler, named(error))
+
+codecs.register_error(name, lambda error: ("lambda", error.end))
+replacement = codecs.lookup_error(name)
+print(replacement is handler, replacement(error))

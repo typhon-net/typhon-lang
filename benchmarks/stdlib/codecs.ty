@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import hashlib
+
+
+encoding = "utf-8"
+errors = "strict"
+byte_payload = bytes.fromhex("41c3a9e282acf09f98805a") * 4096
+text_payload = "A\u00e9\u20ac\U0001f600Z" * 4096
+
+
+def verify(case: str) -> str:
+    if case == "utf8-decode":
+        data = codecs.decode(byte_payload, encoding, errors).encode("utf-8")
+        return hashlib.sha256(data).hexdigest()
+    if case == "utf8-encode":
+        data = codecs.encode(text_payload, encoding, errors)
+        return hashlib.sha256(data).hexdigest()
+    return codecs.lookup(encoding).name
+
+
+def workload(case: str, repetitions: int) -> int:
+    checksum = 0
+    if case == "utf8-decode":
+        for _ in range(repetitions):
+            checksum += len(codecs.decode(byte_payload, encoding, errors))
+    elif case == "utf8-encode":
+        for _ in range(repetitions):
+            checksum += len(codecs.encode(text_payload, encoding, errors))
+    else:
+        for _ in range(repetitions):
+            checksum += len(codecs.lookup(encoding).name)
+    return checksum

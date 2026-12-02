@@ -391,6 +391,9 @@ namespace Typhon.Runtime
         static List<int> SliceIndices(int len, long? start, long? stop, long step)
         {
             if (step == 0) throw new ArgumentException("slice step cannot be zero");
+            // A stride at least as large as the sequence can select at most one element.
+            long limit = Math.Max(1, len);
+            step = Math.Clamp(step, -limit, limit);
             long Norm(long? v, long dflt, long lo, long hi)
             {
                 if (v == null) return dflt;
@@ -517,6 +520,9 @@ namespace Typhon.Runtime
             var generic = typeof(Builtins).GetMethods().First(m => m.Name == nameof(setslice) && m.IsGenericMethodDefinition);
             generic.MakeGenericMethod(itemType).Invoke(null, new object?[] { l, start, stop, step, typed });
         }
+
+        public static void delslice(PyByteArray array, long? start, long? stop, long step = 1) =>
+            delslice(array.Buffer, start, stop, step);
 
         public static void delslice<T>(List<T> l, long? start, long? stop, long step = 1)
         {

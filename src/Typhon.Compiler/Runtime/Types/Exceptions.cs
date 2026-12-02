@@ -537,13 +537,13 @@ namespace Typhon.Runtime
         public override string Message => base.Message; // (ArgumentException would append a parameter name)
         public string __repr__() => PyExc.Repr(this, args);
 
-        protected static string RequireText(object? value, int argument) => value switch
+        protected static string RequireText(object? value, int argument, string? errorMessage = null) => value switch
         {
             string text => text,
             PyString text => text.Text,
             PyStrEnum member => member.value,
             _ => throw new InvalidCastException(
-                $"argument {argument} must be str, not {(value == null ? "None" : Builtins.PyTypeName(value.GetType()))}"),
+                errorMessage ?? $"argument {argument} must be str, not {(value == null ? "None" : Builtins.PyTypeName(value.GetType()))}"),
         };
 
         /// <summary>A character as the codec messages show it: '\xe9', '€', '\U0001f600'.</summary>
@@ -561,12 +561,27 @@ namespace Typhon.Runtime
         public long end { get; set; }
         public string reason { get; set; }
         public UnicodeDecodeError(string encoding, object? @object, long start, long end, string reason)
-            : base(Text(encoding, @object, start, end, reason), new object?[] { encoding, @object, start, end, reason })
-        { this.encoding = encoding; this.@object = @object; this.start = start; this.end = end; this.reason = reason; }
-        static string Text(string encoding, object? obj, long start, long end, string reason)
+            : this(encoding, @object, Snapshot(@object), start, end, reason) { }
+        UnicodeDecodeError(string encoding, object? original, PyBytes input, long start, long end, string reason)
+            : base(Text(encoding, input, start, end, reason), new object?[] { encoding, original, start, end, reason })
+        { this.encoding = encoding; @object = input; this.start = start; this.end = end; this.reason = reason; }
+
+        static PyBytes Snapshot(object? input)
         {
-            if (end == start + 1 && obj is PyBytes b && start >= 0 && start < b.Count)
-                return $"'{encoding}' codec can't decode byte 0x{b[(int)start]:x2} in position {start}: {reason}";
+            if (input is PyBytes bytes) return bytes;
+            if (ByteOps.IsBuffer(input)) return new PyBytes(ByteOps.Buffer(input).ToArray());
+            throw new InvalidCastException($"a bytes-like object is required, not '{Builtins.PyTypeName(Builtins.__type_of(input))}'");
+        }
+
+        internal PyBytes RequireBytesObject() => @object as PyBytes ??
+            throw new InvalidCastException("UnicodeError 'object' attribute must be a bytes");
+
+        public string __str__() => Text(encoding, RequireBytesObject(), start, end, reason);
+
+        static string Text(string encoding, PyBytes bytes, long start, long end, string reason)
+        {
+            if (end == start + 1 && start >= 0 && start < bytes.Count)
+                return $"'{encoding}' codec can't decode byte 0x{bytes[(int)start]:x2} in position {start}: {reason}";
             return $"'{encoding}' codec can't decode bytes in position {start}-{end - 1}: {reason}";
         }
     }
@@ -580,10 +595,20 @@ namespace Typhon.Runtime
         public UnicodeEncodeError(string encoding, object? @object, long start, long end, string reason)
             : base(Text(encoding, RequireText(@object, 2), start, end, reason), new object?[] { encoding, @object, start, end, reason })
         { this.encoding = encoding; this.@object = @object; this.start = start; this.end = end; this.reason = reason; }
-        static string Text(string encoding, string s, long start, long end, string reason) =>
-            end == start + 1 && start >= 0 && start < s.Length
-                ? $"'{encoding}' codec can't encode character {CharRepr(s, start)} in position {start}: {reason}"
-                : $"'{encoding}' codec can't encode characters in position {start}-{end - 1}: {reason}";
+
+        public string __str__() => Text(encoding,
+            RequireText(@object, 2, "UnicodeError 'object' attribute must be a string"), start, end, reason);
+
+        static string Text(string encoding, string text, long start, long end, string reason)
+        {
+            if (end == start + 1 && start >= 0 && start < text.Length)
+            {
+                var offsets = new StringOffsets(text);
+                if (start < offsets.Length)
+                    return $"'{encoding}' codec can't encode character {CharRepr(text, offsets.ToCodeUnit((int)start))} in position {start}: {reason}";
+            }
+            return $"'{encoding}' codec can't encode characters in position {start}-{end - 1}: {reason}";
+        }
     }
     internal class UnicodeTranslateError : UnicodeError
     {

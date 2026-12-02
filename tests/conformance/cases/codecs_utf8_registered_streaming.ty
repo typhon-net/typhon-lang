@@ -1,0 +1,52 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+calls = []
+
+
+def marker(error: UnicodeDecodeError):
+    calls.append(error.start)
+    if len(calls) > 8:
+        raise RuntimeError("probe callback limit")
+    print("callback", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    return ("<X>", error.end)
+
+
+def mutate(error: UnicodeDecodeError):
+    calls.append(error.start)
+    if len(calls) > 8:
+        raise RuntimeError("probe callback limit")
+    error.object = b"W\xe2"
+    return ("<M>", 1)
+
+
+codecs.register_error("utf8-stream-marker", marker)
+codecs.register_error("utf8-stream-mutate", mutate)
+decoder = codecs.getincrementaldecoder("utf-8")("utf8-stream-marker")
+print("part", decoder.decode(b"A\xff\xe2", False), decoder.getstate())
+print("finish", decoder.decode(b"\x82\xacZ", True), decoder.getstate())
+decoder.reset()
+print("final-partial", decoder.decode(b"\xe2", True), decoder.getstate())
+decoder.reset()
+print("partial-surrogate", decoder.decode(b"\xed\xa0", False), decoder.getstate())
+print("surrogate-final", decoder.decode(b"\x80", True), decoder.getstate())
+
+unknown = codecs.getincrementaldecoder("utf-8")("utf8-stream-missing")
+print("unknown-valid", unknown.decode(b"A\xe2", False), unknown.getstate())
+try:
+    unknown.decode(b"Z", False)
+except LookupError as error:
+    print("unknown-invalid", str(error), unknown.getstate())
+
+changed = codecs.getincrementaldecoder("utf-8")("utf8-stream-mutate")
+print("mutated-object", changed.decode(b"A\xff", False), changed.getstate())
+
+original = codecs.lookup_error("replace")
+try:
+    codecs.register_error("replace", marker)
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    print("override", decoder.decode(b"A\xffZ", True), decoder.getstate())
+finally:
+    codecs.register_error("replace", original)

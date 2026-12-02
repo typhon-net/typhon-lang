@@ -1,0 +1,30 @@
+start codecs UnicodeDecodeError utf-8 41ff5a 1 2 invalid start byte
+'utf-8' codec can't decode byte 0xff in position 1: invalid start byte
+('utf-8', b'A\xffZ', 1, 2, 'invalid start byte') False True
+start bytes UnicodeDecodeError utf-8 41ff5a 1 2 invalid start byte
+'utf-8' codec can't decode byte 0xff in position 1: invalid start byte
+('utf-8', b'A\xffZ', 1, 2, 'invalid start byte') False True
+continuation codecs UnicodeDecodeError utf-8 41e2825a 1 3 invalid continuation byte
+'utf-8' codec can't decode bytes in position 1-2: invalid continuation byte
+('utf-8', b'A\xe2\x82Z', 1, 3, 'invalid continuation byte') False True
+continuation bytes UnicodeDecodeError utf-8 41e2825a 1 3 invalid continuation byte
+'utf-8' codec can't decode bytes in position 1-2: invalid continuation byte
+('utf-8', b'A\xe2\x82Z', 1, 3, 'invalid continuation byte') False True
+truncated codecs UnicodeDecodeError utf-8 41f09f98 1 4 unexpected end of data
+'utf-8' codec can't decode bytes in position 1-3: unexpected end of data
+('utf-8', b'A\xf0\x9f\x98', 1, 4, 'unexpected end of data') False True
+truncated bytes UnicodeDecodeError utf-8 41f09f98 1 4 unexpected end of data
+'utf-8' codec can't decode bytes in position 1-3: unexpected end of data
+('utf-8', b'A\xf0\x9f\x98', 1, 4, 'unexpected end of data') False True
+surrogate codecs UnicodeDecodeError utf-8 41eda0805a 1 2 invalid continuation byte
+'utf-8' codec can't decode byte 0xed in position 1: invalid continuation byte
+('utf-8', b'A\xed\xa0\x80Z', 1, 2, 'invalid continuation byte') False True
+surrogate bytes UnicodeDecodeError utf-8 41eda0805a 1 2 invalid continuation byte
+'utf-8' codec can't decode byte 0xed in position 1: invalid continuation byte
+('utf-8', b'A\xed\xa0\x80Z', 1, 2, 'invalid continuation byte') False True
+signature codecs UnicodeDecodeError utf-8 41e2825a 1 3 invalid continuation byte
+'utf-8' codec can't decode bytes in position 1-2: invalid continuation byte
+('utf-8', b'A\xe2\x82Z', 1, 3, 'invalid continuation byte') False True
+signature bytes UnicodeDecodeError utf-8 41e2825a 1 3 invalid continuation byte
+'utf-8' codec can't decode bytes in position 1-2: invalid continuation byte
+('utf-8', b'A\xe2\x82Z', 1, 3, 'invalid continuation byte') False True

@@ -1,0 +1,8 @@
+lines 'a\r\n' 'b' 'c\u2028' 'd' ''
+buffered 'a\n' 'b\n' 'c\nd'
+sized 'ab' 'cd' '\r\n' 'z\n'
+readlines ['a', 'b', 'c']
+iteration True ['x\n', 'y\n']
+seek 'a\n' None 'a\nb' 3
+firstline error 0 1 invalid start byte
+invalid UnicodeDecodeError

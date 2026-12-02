@@ -1,0 +1,39 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import os
+
+data = bytearray(b"abc")
+try:
+    data.resize(size=2)
+except TypeError:
+    print("statement", bytes(data))
+try:
+    result = data.resize(size=1)
+except TypeError:
+    print("expression", bytes(data))
+try:
+    getattr(data, "resize")(size=1)
+except TypeError:
+    print("reflected", bytes(data))
+try:
+    data.resize(**{"size": 1})
+except TypeError:
+    print("spread", bytes(data))
+print("positional", data.resize(2), bytes(data))
+
+class Parent:
+    def resize(self, size, /):
+        return size
+
+class Override(Parent):
+    def resize(self, size):
+        return size + 10
+
+value = Override()
+print("override", value.resize(size=2))
+
+try:
+    os.readinto(fd=-1, buffer=bytearray(1))
+except TypeError:
+    print("module", "TypeError")

@@ -1,0 +1,34 @@
+UTF 32 utf-32 True
+U32 utf-32 True
+utf@@32 utf-32 True
+UTF--32 LE utf-32-le True
+csutf32le utf-32-le True
+utf_32_be utf-32-be True
+csUTF32BE utf-32-be True
+True False
+unknown encoding: utf..32
+without BOM A (b'', 2)
+utf-32-le '' (b'\xff\xfe\x00', 2)
+'' 4100 True
+'A\U0001f600' b'' True
+(b'', 2) '\ufeffA\U0001f600' 'A\U0001f600'
+utf-32-be '' (b'\x00\x00\xfe', 2)
+'' 0000 True
+'A\U0001f600' b'' True
+(b'', 2) '\ufeffA\U0001f600' 'A\U0001f600'
+fixed utf-32-le (b'', 0)
+fixed utf-32-be (b'', 0)
+over-be utf-32-be 0000feff0000004100110000ff 8 12 code point not in range(0x110000) True
+over-be utf-32-be 0000feff0000004100110000ff 8 12 code point not in range(0x110000) True
+surrogate-le utf-32-le fffe00004100000000d800005a000000 8 12 code point in surrogate code point range(0xd800, 0xe000) True
+surrogate-le utf-32-le fffe00004100000000d800005a000000 8 12 code point in surrogate code point range(0xd800, 0xe000) True
+trailing-le utf-32-le fffe000041000000ff 8 9 truncated data True
+trailing-le utf-32-le fffe000041000000ff 8 9 truncated data True
+opposite utf-32-le 0000feff00000041 0 4 code point not in range(0x110000) True
+opposite utf-32-le 0000feff00000041 0 4 code point not in range(0x110000) True
+upper-bound '\U0010ffff'
+upper-bound '\U0010ffff'
+no BOM utf-32 True 0 4 Stream does not start with BOM
+no BOM plus tail True True 4 5 truncated data
+retained A 00d8
+resume utf-32-le 00d80000 0 4 code point in surrogate code point range(0xd800, 0xe000) True

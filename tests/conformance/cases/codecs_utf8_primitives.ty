@@ -1,0 +1,77 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+from codecs import utf_8_encode, utf_8_decode
+
+print("exported", utf_8_encode is codecs.utf_8_encode, utf_8_decode is codecs.utf_8_decode)
+print("encode", utf_8_encode("A😀"), utf_8_encode("Aé", None))
+print("decode-default", utf_8_decode(b"A\xe2"))
+print("decode-complete", utf_8_decode(bytearray(b"A\xc3\xa9"), "strict", True))
+print("bom-is-text", utf_8_decode(b"\xef\xbb\xbf", "strict", True)[0].encode("utf-8").hex())
+print("partial-replace", utf_8_decode(b"A\xff\xe2", "replace", False))
+print("partial-unknown", utf_8_decode(b"A\xe2", "utf8-probe-missing", False))
+print("encode-unknown-valid", utf_8_encode("A", "utf8-probe-missing"))
+bad = b"A\xe2"
+try:
+    utf_8_decode(bad, "strict", True)
+except UnicodeDecodeError as error:
+    print("final-error", error.encoding, error.object.hex(), error.start, error.end, error.reason,
+          error.object is bad, error.args[1] is error.object)
+try:
+    utf_8_decode(b"A\xff", "utf8-probe-missing", False)
+except LookupError as error:
+    print("unknown-error", str(error))
+
+calls = []
+
+
+def marker(error: UnicodeDecodeError):
+    calls.append(error.start)
+    if len(calls) > 8:
+        raise RuntimeError("probe callback limit")
+    print("callback", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    return ("<X>", error.end)
+
+
+codecs.register_error("utf8-primitive-marker", marker)
+print("registered", utf_8_decode(b"A\xff\xe2", "utf8-primitive-marker", False))
+
+
+def mutate(error: UnicodeDecodeError):
+    calls.append(error.start)
+    if len(calls) > 8:
+        raise RuntimeError("probe callback limit")
+    error.object = b"W\xe2"
+    return ("<M>", 1)
+
+
+codecs.register_error("utf8-primitive-mutate", mutate)
+print("registered-mutation", utf_8_decode(b"A\xff", "utf8-primitive-mutate", False))
+
+
+def encode_marker(error: UnicodeEncodeError):
+    calls.append(error.start)
+    if len(calls) > 8:
+        raise RuntimeError("probe callback limit")
+    print("encode-callback", error.encoding, error.start, error.end, error.reason)
+    return (b"!", error.end)
+
+
+codecs.register_error("utf8-primitive-encode", encode_marker)
+print("registered-encode", utf_8_encode("A" + chr(0xd800), "utf8-primitive-encode"))
+original = codecs.lookup_error("strict")
+try:
+    codecs.register_error("strict", marker)
+    print("strict-override", utf_8_decode(b"A\xff\xe2", "strict", False))
+finally:
+    codecs.register_error("strict", original)
+
+try:
+    print("encode-named", utf_8_encode("A", errors="strict"))
+except TypeError as error:
+    print("encode-named-error", type(error).__name__)
+try:
+    print("decode-named", utf_8_decode(b"A", errors="strict", final=True))
+except TypeError as error:
+    print("decode-named-error", type(error).__name__)

@@ -101,7 +101,8 @@ internal static class CliCompiler
     public static TypeMode TypeModeOf(int modeBits) => (TypeMode)(modeBits & 0xF);
     public static bool BigIntsOf(int modeBits) => (modeBits & BigIntFlag) != 0;
 
-    public static CompileOutput Compile(string entryPath, TypeMode mode, CompileTarget target, ReferenceSet? refs = null, bool csharpOnly = false, bool bigInts = false)
+    public static CompileOutput Compile(string entryPath, TypeMode mode, CompileTarget target, ReferenceSet? refs = null, bool csharpOnly = false, bool bigInts = false,
+                                        string? pyLibRoot = null)
     {
         var output = new CompileOutput();
         var sw = Stopwatch.StartNew();
@@ -140,10 +141,10 @@ internal static class CliCompiler
                 if (sourceBackends.Contains("typing"))
                     sourceBackends.UnionWith(["abc", "annotationlib", "collections.abc"]);
                 useSourceFallback = PyLib.Requested(source, dir, out var givenLib);
-                preferPinnedSource = givenLib == null && Environment.GetEnvironmentVariable("TYPHON_PYLIB") is not { Length: > 0 };
+                preferPinnedSource = givenLib == null && pyLibRoot == null;
                 if (useSourceFallback || sourceBackends.Count > 0)
                 {
-                    pylib = PyLib.Resolve(givenLib);
+                    pylib = PyLib.Resolve(givenLib, pyLibRoot);
                     if (pylib != null) pylib = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pylib));
                     if (pylib == null && useSourceFallback)
                         output.Messages.Add($"{path}: warning TY0102: #:pylib: no CPython standard library found (give #:pylib DIR or set TYPHON_PYLIB)");

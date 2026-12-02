@@ -1,0 +1,14 @@
+utf-8 surrogateescape 80 0 41
+utf-8 surrogatepass eda080 0 41
+utf-8 incremental-encode-marker 21 0 41
+utf-8 unknown-valid 41 0 42
+utf-8 unknown-error unknown error handler name 'incremental-missing-policy' 0
+utf-8 unknown-first-error unknown error handler name 'incremental-missing-policy' 0
+utf-8 unknown-after-error 43 0
+utf-8-sig surrogateescape efbbbf80 0 41
+utf-8-sig surrogatepass efbbbfeda080 0 41
+utf-8-sig incremental-encode-marker efbbbf21 0 41
+utf-8-sig unknown-valid efbbbf41 0 42
+utf-8-sig unknown-error unknown error handler name 'incremental-missing-policy' 0
+utf-8-sig unknown-first-error unknown error handler name 'incremental-missing-policy' 0
+utf-8-sig unknown-after-error 43 0

@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+
+class Index:
+    def __index__(self) -> int:
+        return 5
+
+
+data = bytearray(b"abc")
+alias = data
+print(data.resize(5), bytes(alias), alias is data)
+data.resize(2)
+print(bytes(data))
+data.resize(Index())
+print(bytes(data))
+view = memoryview(data)
+print(data.resize(len(data)), view[0], len(view))
+view.release()
+
+data.resize(False)
+print(bytes(data))
+data.resize(2)
+print(bytes(data))
+for size in (-1, None, 1.25, 18446744073709551616):
+    try:
+        data.resize(size)
+    except ValueError:
+        print("negative", bytes(data))
+    except TypeError:
+        print("not an index", bytes(data))
+    except OverflowError:
+        print("too large", bytes(data))

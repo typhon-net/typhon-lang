@@ -1,0 +1,7 @@
+encoder replace  b'a\xc3\xa9' 0 None
+initial strict (b'', 0)
+partial a (b'\xe2', 0)
+complete € (b'', 0)
+restore € (b'', 0)
+reset None (b'', 0)
+final 0 1 unexpected end of data (b'', 0)

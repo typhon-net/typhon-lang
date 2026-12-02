@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+
+class Meta(type):
+    pass
+
+
+class Parent(metaclass=Meta):
+    def __init__(self, name=None, mode=None):
+        self.name = name
+        self.mode = mode
+
+
+class Child(Parent):
+    def __init__(self):
+        super().__init__(name="seed", mode="typed")
+
+
+child = Child()
+print(child.name, child.mode)
+omitted = Parent()
+print(omitted.name is None, omitted.mode is None)
+explicit = Parent(mode=None)
+print(explicit.name is None, explicit.mode is None)

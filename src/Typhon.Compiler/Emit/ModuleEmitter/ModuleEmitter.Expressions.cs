@@ -407,6 +407,21 @@ namespace Typhon.Compiler.Emit
                 DerivesFrom(subclass, definition) && DeclaresMember(subclass, name));
         }
 
+        bool UsesNativeInheritedFallback(AttributeExpr attribute)
+        {
+            if (_m.IsGdScript || IsAttributeStore(attribute) ||
+                InferType(attribute.Target) is not string receiverType ||
+                ClassKeyOfType(receiverType, out _) is not string key ||
+                ClassDefOfKey(key) is not ClassDef owner ||
+                DefinesInHierarchy(owner, "__getattr__")) return false;
+            var resolver = ClassDeclarationResolver(owner);
+            return resolver.BaseHasMember(owner.Bases, "__getattr__", requireOverridable: false) &&
+                !DefinesInHierarchy(owner, attribute.Name) &&
+                MemberType(receiverType, attribute.Name, method: false) == null &&
+                !CollectImplicitFields(owner).ContainsKey(attribute.Name) &&
+                !resolver.BaseHasMember(owner.Bases, attribute.Name, requireOverridable: false);
+        }
+
         ClassDef ClassVariableOwner(ClassDef c, string name, int depth = 0)
         {
             if (c == null || depth > 20) return null;
@@ -963,6 +978,9 @@ namespace Typhon.Compiler.Emit
             if (a.Name == "args" && InferType(a.Target) is string ext && IsExceptionType(ext) && !ext.Contains("Typhon.Runtime.") &&
                 !(ClassKeyOfType(ext, out _) is string eck && ClassDefOfKey(eck) is ClassDef ecd && AssignsArgs(ecd)))
                 return $"global::Typhon.Runtime.PyExc.Args((global::System.Exception){Paren(EmitExpr(a.Target))})";
+            if (!_m.IsGdScript && a.Name == "__index__" && !Receivers.Contains(a) && !IsAttributeStore(a) &&
+                InferType(a.Target) is string numeric && (IsIntegral(numeric) || numeric == "bool"))
+                return $"{Rt("getattr")}((object?){Paren(EmitValue(a.Target))}, {CsString(a.Name)})";
             if (a.Name is ("__getitem__" or "__contains__") && !Receivers.Contains(a) && !IsAttributeStore(a) &&
                 TupleElementTypes(InferType(a.Target)) != null)
                 return $"{Rt("getattr")}((object?){Paren(EmitValue(a.Target))}, {CsString(a.Name)})";
@@ -1111,6 +1129,8 @@ namespace Typhon.Compiler.Emit
                 (!_r.HasMember(runtimeType, a.Name) || IsOptionalNativeMember(runtimeType, a.Name)) &&
                 ModuleOrClassValue(runtimeName) is string runtimeModule)
                 return $"{Rt("getattr")}({runtimeModule}, {CsString(a.Name)})";
+            if (UsesNativeInheritedFallback(a))
+                return $"{Rt("getattr")}((object?){Paren(EmitExpr(a.Target))}, {CsString(a.Name)})";
             if (!_m.IsGdScript && !IsAttributeStore(a) && InferType(a.Target) is string receiverType &&
                 ClassKeyOfType(receiverType, out _) is string classKey && ClassDefOfKey(classKey) is ClassDef fallbackOwner &&
                 DefinesInHierarchy(fallbackOwner, "__getattr__") && !DefinesInHierarchy(fallbackOwner, a.Name) &&

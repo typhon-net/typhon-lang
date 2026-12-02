@@ -85,6 +85,9 @@ namespace Typhon.Compiler.Emit
                 .Any(part => UsesRuntimeSurfaceType(part) ||
                     InternalClassNames is { } internalNames && internalNames.IsMatch(part)) ? "internal" : vis;
 
+        string SurfaceVisibility(string vis, Signature signature) =>
+            SurfaceVisibility(vis, signature.ParameterTypes.Prepend(signature.ReturnType).ToArray());
+
         static bool UsesRuntimeSurfaceType(string type) =>
             type.Contains("global::Typhon.Runtime.") || type.Contains("global::Typhon.Stdlib.") ||
             type.Contains("." + FnPrefix) || RuntimeShortName.IsMatch(type);
@@ -145,6 +148,9 @@ namespace Typhon.Compiler.Emit
         static bool NeedsNullableNativeParameter(Param parameter, string nativeType) =>
             parameter.Annotation == null && IsNone(parameter.Default) && IsValueTypeName(nativeType);
 
+        static bool NativeObjectReturnSlot(Semantics.MemberSig method) =>
+            method is { IsOverridable: true, RequiresClrArguments: false, Type: "object" };
+
         string TypeParamList(List<TypeParam> tps) => tps.Count == 0 ? "" : "<" + string.Join(", ", tps.Select(t => Esc(t.Name))) + ">";
 
         static string ClassTypeValue(string name, ClassDef definition)
@@ -187,6 +193,7 @@ namespace Typhon.Compiler.Emit
             public string ReturnType;      // full C# return type incl. Task/IEnumerable wrapping
             public string ElementType;     // yield element type / awaited type / plain type
             public string Params;
+            public readonly List<string> ParameterTypes = new List<string>();
             public string ForwardedConstructorArguments;
             public bool IsGenerator, IsAsync, ReceivesValues, AsyncForm;
             public LocalsResult Locals;
@@ -421,6 +428,31 @@ namespace Typhon.Compiler.Emit
                 !FamilyDefinesElsewhere(owner, method.Name));
         }
 
+        bool InheritedImplicitObjectReturn(FunctionDef method, ClassDef owner)
+        {
+            if (_m.IsGdScript || owner == null || method.Name == "__init__" ||
+                Visibility(method.Name, false) == "private" || !CanFollow(owner, method)) return false;
+
+            var slotOwner = owner;
+            for (int depth = 0; depth < 20; depth++)
+            {
+                var (parent, inherited, _) = SourceOverrideSlot(slotOwner, slotOwner.Bases.FirstOrDefault(), method.Name);
+                if (inherited == null || inherited.Params.Count != method.Params.Count || !CanFollow(parent, inherited) ||
+                    AstWalker.ContainsOutsideNestedScopes(inherited.Body, node => node is ReturnStmt { Value: not null } or YieldExpr))
+                    break;
+                slotOwner = parent;
+                method = inherited;
+            }
+            return slotOwner != owner && (method.UsesObjectReturnSlot || FamilyReturnsValue(slotOwner, method.Name));
+
+            bool CanFollow(ClassDef declaringClass, FunctionDef candidate) =>
+                candidate.Returns == null && !candidate.IsAsync && !candidate.HidesBaseMethod &&
+                candidate.TypeParams.Count == 0 && candidate.Decorators.Count == 0 &&
+                !ClassDeclarationResolver(declaringClass)._m.Ast.MethodDecorators.ContainsKey(candidate) &&
+                candidate.Params.Count != 0 && candidate.Params.Skip(1).All(parameter =>
+                    parameter.Annotation == null && parameter.Kind == ParamKind.Normal);
+        }
+
         Signature BuildSignature(FunctionDef f, bool dropFirst, string selfName = null, string[] paramTypes = null,
             string retKey = null, bool keepSpecializedDefaults = true, bool forOverrideSlot = false, ClassDef declaringClass = null)
         {
@@ -476,6 +508,7 @@ namespace Typhon.Compiler.Emit
                 {
                     // **kwargs: the extra keyword arguments as a dict (call sites pass it by name; omitted, it is empty)
                     ps.Add($"[global::Typhon.Runtime.PyKeywordArguments] OrderedDictionary<string, dynamic>? {Esc(p.Name)}");
+                    sig.ParameterTypes.Add("OrderedDictionary<string, dynamic>?");
                     defaults.Add("null");
                     forwarded?.Add(Esc(p.Name));
                     scope.Types[p.Name] = "OrderedDictionary<string, dynamic>";
@@ -493,6 +526,7 @@ namespace Typhon.Compiler.Emit
                 {
                     // (the C# parameter gets another name: the body's calls go to the function, which it must not hide)
                     ps.Add($"object? __alias_{p.Name}");
+                    sig.ParameterTypes.Add("object?");
                     forwarded?.Add($"__alias_{p.Name}");
                     defaults.Add("null");
                     scope.Params.Remove(p.Name);
@@ -513,6 +547,7 @@ namespace Typhon.Compiler.Emit
                     string argument = Esc(p.Name);
                     forwarded?.Add(argument);
                     ps.Add(packedVarArgs ? $"[global::Typhon.Runtime.PyPackedArguments] {type}[]? {argument}" : $"params {type}[] {argument}");
+                    sig.ParameterTypes.Add(type + "[]");
                     defaults.Add(packedVarArgs ? "null" : null);
                     var tupleType = $"{PyTuplePrefix}{(type == "object" ? "dynamic" : type)}>";
                     string localType = ConflictType(p.Name) ?? tupleType;
@@ -577,6 +612,7 @@ namespace Typhon.Compiler.Emit
                 if (!_m.IsGdScript && p.PositionalOnly) decl = "[global::Typhon.Runtime.PyPositionalOnly] " + decl;
                 if (!_m.IsGdScript && p.KeywordOnly) decl = "[global::Typhon.Runtime.PyKeywordOnly] " + decl;
                 ps.Add(decl);
+                sig.ParameterTypes.Add(type);
                 defaults.Add(defaultCode);
             }
             ApplyParameterDefaults(ps, defaults);
@@ -614,11 +650,13 @@ namespace Typhon.Compiler.Emit
             // (an override of a .NET or runtime method: the base method's return type)
             else if (!f.IsAsync && baseMethod?.ReturnsVoid == true) elem = "void";
             else if (!f.IsAsync && baseMethod?.ReturnsDynamic == true) elem = "dynamic";
-            else if (locals.HasValueReturn && !f.IsAsync && baseMethod?.Type != null) elem = baseMethod.Type;
+            else if (!f.IsAsync && baseMethod?.Type != null &&
+                (locals.HasValueReturn || NativeObjectReturnSlot(baseMethod))) elem = baseMethod.Type;
             else if (locals.HasValueReturn)
                 elem = retKey != null && Ti != null && Ti.Returns.TryGetValue(retKey, out var inferredReturn) && inferredReturn != "dynamic" ? inferredReturn
                      : ImplicitDynamic(f, $"the return type of '{f.PyName ?? f.Name}'");
-            else if (dropFirst && ImplicitMethodResultIsDynamic(f, methodOwner)) elem = "dynamic";
+            else if (dropFirst && (ImplicitMethodResultIsDynamic(f, methodOwner) ||
+                baseMethod == null && InheritedImplicitObjectReturn(f, methodOwner))) elem = "dynamic";
             else elem = "void";
 
             sig.ElementType = elem;
@@ -728,7 +766,7 @@ namespace Typhon.Compiler.Emit
                 EmitSignatureAttribute(f);
             }
             EmitAttributes(f.Decorators);
-            string vis = SurfaceVisibility(Visibility(f.Name, topLevel: true), sig.ReturnType, sig.Params);
+            string vis = SurfaceVisibility(Visibility(f.Name, topLevel: true), sig);
             string asyncKw = f.IsAsync && !sig.IsGenerator ? "async " : "";
             _w.Line($"{vis} static {asyncKw}{sig.ReturnType} {Esc(f.Name)}{TypeParamList(f.TypeParams)}({sig.Params}){TypeParamConstraints(f.TypeParams, f)}");
             bool memoize = f.Decorators.Any(TypeInference.IsCacheDecorator) && !sig.IsGenerator && !f.IsAsync && sig.ReturnType != "void" &&

@@ -1,0 +1,26 @@
+#:pylib-source _pyio,codecs
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import _pyio as io
+
+provider = getattr(io, "__file__", None)
+assert isinstance(provider, str)
+assert provider.replace("\\", "/").endswith("/_pyio.py")
+
+source = io.BytesIO(b"\x00\x17Typhon\xff")
+assert type(source) is io.BytesIO
+data = bytearray(4)
+print("binary", source.readinto(data), data.hex())
+
+encoded = b"A\r\ncaf\xc3\xa9\rZ\n"
+with io.TextIOWrapper(io.BytesIO(encoded), encoding="utf-8", newline=None) as reader:
+    assert type(reader) is io.TextIOWrapper
+    print("read", ascii(reader.read()), repr(reader.newlines))
+
+sink = io.BytesIO()
+writer = io.TextIOWrapper(sink, encoding="utf-8", newline="\r\n")
+print("write", writer.write("A\ncaf\u00e9\n"))
+writer.flush()
+print("bytes", sink.getvalue().hex())
+writer.detach()

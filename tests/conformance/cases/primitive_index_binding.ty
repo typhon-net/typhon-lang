@@ -1,0 +1,37 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+def typed(value: int):
+    index = value.__index__
+    return index()
+
+
+def late(value: Any):
+    index = value.__index__
+    return index()
+
+
+class Inherited(int):
+    pass
+
+
+class Custom(int):
+    def __index__(self) -> int:
+        return 23
+
+
+print(typed(-45), late(4), late(True), late(False))
+print(getattr(0, "__index__", None)(), getattr(1180591620717411303424, "__index__")())
+print(late(Inherited(7)), late(Custom(7)))
+print(getattr(4.0, "__index__", "missing"), hasattr(None, "__index__"))
+try:
+    late("4")
+except AttributeError:
+    print("non-integer attribute missing")
+try:
+    getattr(4, "__index__")(1)
+except TypeError:
+    print("bound method takes no arguments")

@@ -1,0 +1,29 @@
+utf-16 True
+fffe41003dd800de5a00 [('', 'undetermined'), ('ff', 'undetermined'), ('', 'little'), ('41', 'little'), ('', 'little'), ('3d', 'little'), ('3dd8', 'little'), ('3dd800', 'little'), ('', 'little'), ('5a', 'little'), ('', 'little')]
+reset ('', 'undetermined')
+feff0041d83dde00005a [('', 'undetermined'), ('fe', 'undetermined'), ('', 'big'), ('00', 'big'), ('', 'big'), ('d8', 'big'), ('d83d', 'big'), ('d83dde', 'big'), ('', 'big'), ('00', 'big'), ('', 'big')]
+reset ('', 'undetermined')
+utf-16-le True
+41003dd800de5a00 [('', 'little'), ('41', 'little'), ('', 'little'), ('3d', 'little'), ('3dd8', 'little'), ('3dd800', 'little'), ('', 'little'), ('5a', 'little'), ('', 'little')]
+reset ('', 'little')
+utf-16-be True
+0041d83dde00005a [('', 'big'), ('00', 'big'), ('', 'big'), ('d8', 'big'), ('d83d', 'big'), ('d83dde', 'big'), ('', 'big'), ('00', 'big'), ('', 'big')]
+reset ('', 'big')
+empty final '' ('', 'undetermined')
+partial BOM '' ('ff', 'undetermined')
+partial final utf-16-native ff 0 1 truncated data ('ff', 'undetermined')
+retry BOM '' ('', 'little')
+second BOM '\ufeff' ('', 'little')
+pending high '' ('3dd8', 'little')
+incorrect half utf-16-le 3dd85a00 0 2 illegal UTF-16 surrogate ('3dd8', 'little')
+retry pair '\U0001f600' ('', 'little')
+after final 'Z' ('', 'little')
+same-call malformed utf-16-be feffd83d0041 2 4 illegal UTF-16 surrogate ('', 'undetermined')
+same-call tail utf-16-be feffd83dde 2 5 unexpected end of data ('', 'undetermined')
+two high halves utf-16-le fffe3dd83ed8 2 4 illegal UTF-16 surrogate ('', 'undetermined')
+missing BOM utf-16 410078 0 2 Stream does not start with BOM ('', 'undetermined')
+final tail before missing BOM utf-16-native 410078 2 3 truncated data ('', 'undetermined')
+explicit BOM '\ufeff\ufffe' ('', 'little')
+lone low utf-16-le 410000de 2 4 illegal encoding ('', 'little')
+explicit restored flag 'A' ('', 'little')
+undetermined restored flag '' ('', 'little')

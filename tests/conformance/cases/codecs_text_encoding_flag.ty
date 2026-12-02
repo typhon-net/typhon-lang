@@ -1,0 +1,13 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for name in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be", "ascii", "latin-1", "cp437", "cp1252", "idna", "raw_unicode_escape"):
+    info = codecs.lookup(name)
+    print(name, info._is_text_encoding is True)
+
+info = codecs.lookup("utf-8")
+info._is_text_encoding = False
+print("mutable", info._is_text_encoding is False, codecs.lookup("UTF 8")._is_text_encoding is False)
+info._is_text_encoding = True

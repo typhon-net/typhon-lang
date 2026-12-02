@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def report(label: str, route: str, data: bytes, error: UnicodeDecodeError):
+    print(label, route, type(error).__name__, error.encoding, error.object.hex(),
+          error.start, error.end, error.reason)
+    print(str(error))
+    print(error.args, error.object is data, error.args[1] is error.object)
+
+
+for label, encoding, data in (
+    ("start", "utf-8", b"A\xffZ"),
+    ("continuation", "utf-8", b"A\xe2\x82Z"),
+    ("truncated", "utf-8", b"A\xf0\x9f\x98"),
+    ("surrogate", "utf-8", b"A\xed\xa0\x80Z"),
+    ("signature", "utf-8-sig", b"\xef\xbb\xbfA\xe2\x82Z"),
+):
+    try:
+        codecs.decode(data, encoding, "strict")
+        print(label, "codecs", "unexpected success")
+    except UnicodeDecodeError as error:
+        report(label, "codecs", data, error)
+    except Exception as error:
+        print(label, "codecs", type(error).__name__, str(error))
+
+    try:
+        data.decode(encoding, "strict")
+        print(label, "bytes", "unexpected success")
+    except UnicodeDecodeError as error:
+        report(label, "bytes", data, error)
+    except Exception as error:
+        print(label, "bytes", type(error).__name__, str(error))

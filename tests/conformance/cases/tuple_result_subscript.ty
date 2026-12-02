@@ -1,0 +1,24 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+from typing import Any
+
+
+def typed_pair() -> tuple[str, int]:
+    return ("typed", 7)
+
+
+def late_state(decoder: Any):
+    return decoder.getstate()[0].hex(), decoder.getstate()[-1]
+
+
+print(typed_pair()[0], typed_pair()[-1])
+decoder = codecs.getincrementaldecoder("utf-8")()
+print(repr(decoder.decode(b"\xe2")))
+print(decoder.getstate()[0].hex(), decoder.getstate()[1], decoder.getstate()[-2].hex())
+print(late_state(decoder))
+try:
+    decoder.getstate()[2]
+except IndexError:
+    print("IndexError")

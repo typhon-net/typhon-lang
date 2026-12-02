@@ -55,7 +55,11 @@ namespace Typhon.Compiler.Emit
             {
                 string type = types[index];
                 string nested = TupleLiteralValue(item, type);
-                if (nested != null || TypeInference.IsUnknown(type) || !MaybeLateBound(item)) return nested;
+                if (nested != null || TypeInference.IsUnknown(type)) return nested;
+                if (_big && (type == "long" || type == "ulong" || IsSmallInt(type)) &&
+                    InferType(item) == TypeInference.BigInt)
+                    return $"checked(({type}){Paren(EmitValue(item))})";
+                if (!MaybeLateBound(item)) return null;
                 // A dynamic component otherwise contributes object to generic inference, even with a known tuple target.
                 return $"({type})(dynamic?){Paren(EmitValue(item))}";
             }).ToList();

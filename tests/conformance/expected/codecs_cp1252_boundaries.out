@@ -1,0 +1,23 @@
+alias cp1252 cp1252 e282ac
+alias windows-1252 cp1252 e282ac
+alias WINDOWS_1252 cp1252 e282ac
+alias 1252 cp1252 e282ac
+decode-error charmap 41815a 1 2 character maps to <undefined>
+decode-error charmap 418d5a 1 2 character maps to <undefined>
+decode-error charmap 418f5a 1 2 character maps to <undefined>
+decode-error charmap 41905a 1 2 character maps to <undefined>
+decode-error charmap 419d5a 1 2 character maps to <undefined>
+encode-error charmap 1 2 character maps to <undefined>
+encode-error charmap 1 4 character maps to <undefined>
+decode ignore 415a
+encode ignore 415a
+decode replace 415c75666666645c75666666645a
+encode replace 413f3f5a
+decode backslashreplace 415c7838315c7838645a
+encode backslashreplace 415c7838315c7838645a
+decode surrogateescape 415c75646338315c75646338645a
+encode surrogateescape 41818d5a
+callback 41815a
+unknown-valid 4180
+unknown-error unknown error handler name 'cp1252-draft-missing'
+mapping-fingerprint 251 818d8f909d 1830335461

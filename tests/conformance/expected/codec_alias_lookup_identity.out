@@ -1,0 +1,23 @@
+UTF 8 utf-8 True
+utf@@8 utf-8 True
+u8 utf-8 True
+utf_8_sig utf-8-sig True
+U16 utf-16 True
+UTF--16 LE utf-16-le True
+UTF_16 BE utf-16-be True
+latin--1 iso8859-1 True
+iso8859_1 iso8859-1 True
+437 cp437 True
+ibm437 cp437 True
+raw unicode escape raw-unicode-escape True
+True False False False False
+41c3a9f09f9880 True
+efbbbf41c3a9f09f9880 True
+4100e9003dd800de True
+004100e9d83dde00 True
+True True
+e9 é
+82 é
+5c7530336139 Ω
+unknown encoding: utf..8
+embedded null character

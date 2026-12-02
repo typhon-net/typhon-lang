@@ -1,0 +1,10 @@
+None b'abc\x00\x00' True
+b'ab'
+b'ab\x00\x00\x00'
+None 97 5
+b''
+b'\x00\x00'
+negative b'\x00\x00'
+not an index b'\x00\x00'
+not an index b'\x00\x00'
+too large b'\x00\x00'

@@ -1,0 +1,16 @@
+True
+41ff5a
+41ff5a
+b'AZ'
+1 4 'ascii' codec can't encode characters in position 1-3: ordinal not in range(128)
+2 4 'ascii' codec can't encode characters in position 2-3: ordinal not in range(128)
+3 4 'ascii' codec can't encode character '\xe9' in position 3: ordinal not in range(128)
+b'A___Z'
+True 1 4
+'replacement' 2 3
+True True 'changed' codec can't encode character '\x70' in position 2: ordinal not in range(128)
+0 1
+TypeError encoding error handler must return (str/bytes, int) tuple
+TypeError 'str' object cannot be interpreted as an integer
+IndexError position -6 from error handler out of bounds
+LookupError unknown error handler name 'audit-missing'

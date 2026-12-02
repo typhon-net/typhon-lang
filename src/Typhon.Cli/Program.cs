@@ -99,9 +99,10 @@ string[] programArgs = argList.Skip(2).Concat(passThrough).ToArray();
 if (!File.Exists(entryPath)) { Console.Error.WriteLine($"typhon: can't open file '{entryPath}'"); return 2; }
 // the program's sys.argv[0] is the script as given on the command line, like `python file.py` (not this executable)
 AppContext.SetData("Typhon.Argv0", argList[1]);
+string? pyLibRoot = PyLib.GetConfiguredRoot();
 
 // 1. an unchanged script that was compiled before: run the cached assembly
-if (command == "run" && useCache && ScriptCache.TryLoad(entryPath, modeName) is { } cached)
+if (command == "run" && useCache && ScriptCache.TryLoad(entryPath, modeName, pyLibRoot) is { } cached)
 {
     foreach (var m in cached.Messages) Console.Error.WriteLine(m);
     if (timing) Console.Error.WriteLine($"[typhon] cached build, ready in {total.ElapsedMilliseconds} ms");
@@ -109,16 +110,16 @@ if (command == "run" && useCache && ScriptCache.TryLoad(entryPath, modeName) is 
 }
 
 // 2. the warm compile server
-if (command is "run" or "check" && useServer && CompileServer.TryCompile(entryPath, mode) is { } reply)
+if (command is "run" or "check" && useServer && CompileServer.TryCompile(entryPath, mode, pyLibRoot) is { } reply)
 {
     foreach (var m in reply.Messages) Console.Error.WriteLine(m);
     if (!reply.Success) return 1;
     if (timing) Console.Error.WriteLine($"[typhon] compiled by the compile server in {reply.CompileMs} ms, ready in {total.ElapsedMilliseconds} ms");
     if (command == "check") return 0;
-    if (useCache) ScriptCache.Store(entryPath, modeName, reply.Pe!, reply.Pdb, reply.Probes, reply.Messages, reply.Frameworks, reply.PackageAssemblies);
+    if (useCache) ScriptCache.Store(entryPath, modeName, pyLibRoot, reply.Pe!, reply.Pdb, reply.Probes, reply.Messages, reply.Frameworks, reply.PackageAssemblies);
     return ProgramRunner.Run(reply.Pe!, reply.Pdb, programArgs, timing, reply.Frameworks, reply.PackageAssemblies);
 }
 
 // 3. compile in this process
-return LocalCommand.Execute(command, entryPath, mode, modeName, programArgs, outDir, aot, timing, useCache,
+return LocalCommand.Execute(command, entryPath, mode, modeName, pyLibRoot, programArgs, outDir, aot, timing, useCache,
                             startServer: useServer && command is "run" or "check", total);

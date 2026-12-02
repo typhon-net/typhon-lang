@@ -1,0 +1,30 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+from typing import Callable
+
+
+def marker(error: UnicodeEncodeError) -> tuple[bytes, int]:
+    return (b"!", error.end)
+
+
+handler: Callable[[UnicodeEncodeError], tuple[bytes, int]] = marker
+codecs.register_error("incremental-encode-marker", handler)
+for name in ("utf-8", "utf-8-sig"):
+    for policy, value in (("surrogateescape", chr(0xdc80)), ("surrogatepass", chr(0xd800)),
+                          ("incremental-encode-marker", chr(0xd800))):
+        e = codecs.getincrementalencoder(name)(errors=policy)
+        print(name, policy, e.encode(value, False).hex(), e.getstate(), e.encode("A", True).hex())
+    e = codecs.lookup(name).incrementalencoder("incremental-missing-policy")
+    print(name, "unknown-valid", e.encode("A", False).hex(), e.getstate(), e.encode("B", True).hex())
+    try:
+        e.encode(chr(0xd800), True)
+    except LookupError as error:
+        print(name, "unknown-error", str(error), e.getstate())
+    e.reset()
+    try:
+        e.encode(chr(0xd800), False)
+    except LookupError as error:
+        print(name, "unknown-first-error", str(error), e.getstate())
+    print(name, "unknown-after-error", e.encode("C", False).hex(), e.getstate())

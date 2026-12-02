@@ -1,0 +1,27 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+class Sink:
+    def __init__(self):
+        self.label = "forwarded"
+    def ping(self, value=0):
+        return value + 5
+
+class Child(codecs.StreamWriter):
+    def known(self):
+        return "known"
+
+class Grandchild(Child):
+    pass
+
+sink = Sink()
+child = Grandchild(sink)
+print("fields", child.stream is sink, child.label, child.known())
+print("calls", child.ping(), child.ping(value=7))
+print("base", child.reset(), child.errors)
+try:
+    child.absent
+except AttributeError:
+    print("absent", "AttributeError")

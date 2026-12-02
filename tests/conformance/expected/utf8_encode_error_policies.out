@@ -1,0 +1,24 @@
+escape f09f98804180ff5a
+escape f09f98804180ff5a
+escape-sig efbbbf4180ff5a
+escape-sig efbbbf4180ff5a
+mixed-escape utf-8 '\U0001f600A\udc80\ud800Z' 3 4 surrogates not allowed
+mixed-escape utf-8 '\U0001f600A\udc80\ud800Z' 3 4 surrogates not allowed
+pass-sig efbbbff09f988041eda080eda0815a
+pass-sig efbbbff09f988041eda080eda0815a
+pass-around-scalar 41eda080f09f9880edb3bf5a
+pass-around-scalar 41eda080f09f9880edb3bf5a
+clean-unknown 41c3a9f09f98805a
+clean-unknown 41c3a9f09f98805a
+empty-sig efbbbf
+empty-sig efbbbf
+unknown LookupError unknown error handler name 'audit-missing'
+unknown LookupError unknown error handler name 'audit-missing'
+xml 41262335353239363b5a
+xml 41262335353239363b5a
+name efbbbf415c75643830305a
+name efbbbf415c75643830305a
+normalized 41ff5a
+utf-8 2 3
+raw-sig efbbbff09f988041ff5a
+rejected utf-8 '\U0001f600A\ud800Z' 2 3 surrogates not allowed

@@ -349,7 +349,11 @@ namespace Typhon.Compiler.Emit
         bool LateSubscriptTarget(Expr receiver, string type, bool store = false) =>
             IsDynamicallyDispatched(receiver) ||
             type == null && receiver is CallExpr call &&
-            (MaybeLateBound(call) || !store && DotNetOverloads(call)?.Any(overload => TupleElementTypes(overload.Type) != null) == true);
+            (MaybeLateBound(call) || !store &&
+                (DotNetOverloads(call)?.Any(overload => TupleElementTypes(overload.Type) != null) == true ||
+                 // C# may infer a concrete local from its initializer while Typhon cannot infer its method's result.
+                 !_m.IsGdScript && call.Func is AttributeExpr method &&
+                     UsesRuntimeSubscriptReceiver(method.Target, InferType(method.Target))));
 
         bool UsesRuntimeSubscriptReceiver(Expr receiver, string type) =>
             type is "dynamic" or "object" or "object?" ||

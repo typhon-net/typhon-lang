@@ -1,0 +1,6 @@
+fields True replace forwarded False
+write None None [('write', b'\xc3\xa9'), ('write', b'AB')]
+seek None None None [('write', b'\xc3\xa9'), ('write', b'AB'), ('seek', 2, 0), ('seek', 0, 1), ('seek', 0, 0), ('reset',)]
+reset None False [('write', b'\xc3\xa9'), ('write', b'AB'), ('seek', 2, 0), ('seek', 0, 1), ('seek', 0, 0), ('reset',), ('reset',)]
+enter True False
+exit True [('write', b'\xc3\xa9'), ('write', b'AB'), ('seek', 2, 0), ('seek', 0, 1), ('seek', 0, 0), ('reset',), ('reset',), ('close',)]

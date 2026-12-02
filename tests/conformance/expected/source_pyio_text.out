@@ -1,0 +1,4 @@
+binary 4 00175479
+read 'A\ncaf\xe9\nZ\n' ('\r', '\n', '\r\n')
+write 7
+bytes 410d0a636166c3a90d0a

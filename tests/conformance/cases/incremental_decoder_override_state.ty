@@ -1,0 +1,37 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from codecs import IncrementalDecoder
+
+
+class Decoder(IncrementalDecoder):
+    def __init__(self):
+        IncrementalDecoder.__init__(self, "strict")
+        self.flag = 0
+
+    def decode(self, input, final=False):
+        return "decoded"
+
+    def getstate(self):
+        return b"", 0
+
+    def reset(self):
+        self.flag = 0
+
+    def setstate(self, state):
+        buffer, flag = state
+        self.flag = flag + len(buffer)
+
+
+def restore(decoder: IncrementalDecoder, state):
+    decoder.setstate(state)
+
+
+decoder = Decoder()
+print(decoder.flag)
+decoder.setstate((b"AB", 5))
+print(decoder.flag)
+restore(decoder, (b"ABC", 10))
+print(decoder.flag)
+decoder.reset()
+print(decoder.flag)

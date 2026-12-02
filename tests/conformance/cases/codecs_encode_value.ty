@@ -1,0 +1,30 @@
+import codecs
+
+
+def report(text: str, alias: str, errors: str):
+    codec = codecs.lookup(alias)
+    encoded, consumed = codec.encode(text, errors)
+    print(codec.name, encoded.hex(), consumed, codecs.encode(text, alias, errors) == encoded)
+
+
+def report_strict_error(text: str, use_descriptor: bool):
+    try:
+        if use_descriptor:
+            codecs.lookup("u8").encode(text, "strict")
+        else:
+            codecs.encode(text, "u8", "strict")
+    except UnicodeEncodeError as error:
+        print(error.encoding, error.start, error.end, error.reason, error.object == text)
+
+
+report("Aé😀Z", "u8", "strict")
+report("Aé😀Z", "utf_8_sig", "strict")
+report("AéZ", "latin--1", "strict")
+report("A😀\ud800Z", "u8", "ignore")
+report_strict_error("A😀\ud800Z", False)
+report_strict_error("A😀\ud800Z", True)
+
+try:
+    codecs.encode("A", "no-such-codec", "strict")
+except LookupError:
+    print("unknown encoding")

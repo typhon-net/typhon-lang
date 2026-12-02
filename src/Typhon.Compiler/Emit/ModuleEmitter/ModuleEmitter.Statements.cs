@@ -175,6 +175,16 @@ namespace Typhon.Compiler.Emit
                 _w.Line($"global::Typhon.Runtime.Builtins.__display_runtime_result({EmitExpr(e.Value)});");
                 return;
             }
+            if (e.Value is CallExpr fallbackCall && fallbackCall.Func is AttributeExpr fallback && UsesNativeInheritedFallback(fallback))
+            {
+                _w.Line(InvokeLogicalMethod(fallback, $"(object?){Paren(EmitValue(fallback.Target))}", fallbackCall.Args) + ";");
+                return;
+            }
+            if (e.Value is CallExpr positionalCall && NativeInstancePositionalOnly(positionalCall) is AttributeExpr positionalMethod)
+            {
+                _w.Line(InvokeLogicalMethod(positionalMethod, $"(object?){Paren(EmitValue(positionalMethod.Target))}", positionalCall.Args) + ";");
+                return;
+            }
             // d.sort() / d.append(x) on a late-bound value as a statement: the method may return nothing (void), so an if
             // statement, not a conditional expression, chooses between the runtime's method and the object's own
             // (also on an attribute of a value whose type is not known: late-bound in C# then too, pred_info.successors.append(x))
@@ -184,6 +194,13 @@ namespace Typhon.Compiler.Emit
                 !(dm.Target is CallExpr dsc && dsc.Func is NameExpr dsn && dsn.Id == "super") && !dc.Args.Any(a => a.Star || a.DoubleStar) && IsRuntimeMethod(dm.Name, dc.Args))
             {
                 if (Obs != null) RecordCall(CallTarget(dc, out _), dc.Args);
+                // Match expression dispatch: a late receiver may have its own method
+                // even when a built-in method with the same name cannot accept these arguments.
+                if (!HasCompatibleRuntimeExtension(dm.Name, dc.Args))
+                {
+                    _w.Line(InvokeLogicalMethod(dm, $"(object?){Paren(EmitExpr(dm.Target))}", dc.Args) + ";");
+                    return;
+                }
                 string r = NewTmp("r");
                 string rest = EmitArgs(dc.Args, dynamicCall: true);
                 _w.Line($"{{ dynamic {r} = {EmitExpr(dm.Target)}; if ({Rt("__uses_builtin_method")}({r}, {CsString(dm.Name)})) global::Typhon.Runtime.Builtins.{Esc(dm.Name)}({r}{(rest.Length > 0 ? ", " : "")}{rest}); else {r}.{Esc(dm.Name)}({rest}); }}");
@@ -522,6 +539,26 @@ namespace Typhon.Compiler.Emit
                     if (hadType) _scope.Types[nn.Id] = oldType; else _scope.Types.Remove(nn.Id);
                 }
             }
+            else if (IsVirtualInstanceBranch(narrowingTest, i.Body, out var virtualName))
+            {
+                // A virtual instance need not have the receiver's inferred CLR
+                // representation. Preserve the Python predicate, then use a
+                // dynamic view only inside the successful branch.
+                string condition = Cond(i.Test);
+                string original = EmitName(virtualName);
+                string alias = NewTmp(virtualName.Id + "_virtual");
+                bool hadRename = _renames.TryGetValue(virtualName.Id, out var oldRename);
+                bool hadType = _scope.Types.TryGetValue(virtualName.Id, out var oldType);
+                _renames[virtualName.Id] = alias;
+                _scope.Types[virtualName.Id] = "dynamic";
+                _w.Line($"{(isElif ? "else if" : "if")} ({condition})");
+                try { EmitBlock(i.Body, $"dynamic {alias} = (object?){Paren(original)};"); }
+                finally
+                {
+                    if (hadRename) _renames[virtualName.Id] = oldRename; else _renames.Remove(virtualName.Id);
+                    if (hadType) _scope.Types[virtualName.Id] = oldType; else _scope.Types.Remove(virtualName.Id);
+                }
+            }
             else
             {
                 _w.Line($"{(isElif ? "else if" : "if")} ({Cond(i.Test)})");
@@ -567,6 +604,24 @@ namespace Typhon.Compiler.Emit
                 if (hadRename) _renames[receiver.Id] = previousRename; else _renames.Remove(receiver.Id);
                 if (hadType) _scope.Types[receiver.Id] = previousType; else _scope.Types.Remove(receiver.Id);
             }
+            return true;
+        }
+
+        // An ABC or class with a virtual instance hook cannot narrow the value
+        // to its CLR class. The inferred concrete type is not sufficient either.
+        bool IsVirtualInstanceBranch(Expr test, List<Stmt> body, out NameExpr name)
+        {
+            name = null;
+            if (_m.IsGdScript || test is not CallExpr { Func: NameExpr { Id: "isinstance" }, Args.Count: 2 } call ||
+                IsShadowed("isinstance") || call.Args.Any(arg => arg.Name != null || arg.Star || arg.DoubleStar) ||
+                call.Args[0].Value is not NameExpr receiver || !IsLocal(receiver.Id) || AssignsName(body, receiver.Id) ||
+                call.Args[1].Value is not NameExpr cls || BuiltinTypeNames.Contains(cls.Id) ||
+                !TryResolveType(cls.Id, 0, out var clsMeta, out var pyClass) ||
+                (pyClass != null ? pyClass.TypeParams.Count > 0 : clsMeta == null || clsMeta.Contains('`')) ||
+                !MayHaveVirtualSubclasses(clsMeta, pyClass)) return false;
+            string current = KnownType(receiver.Id);
+            if (IsUnknownType(current) || current == "object?" || current == MapType(cls, test)) return false;
+            name = receiver;
             return true;
         }
 

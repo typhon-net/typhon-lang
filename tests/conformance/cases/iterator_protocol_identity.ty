@@ -1,0 +1,24 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+class Counter:
+    def __init__(self):
+        self.value = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> int:
+        if self.value >= 2:
+            raise StopIteration
+        self.value += 1
+        return self.value
+
+iterator = Counter()
+print("direct", iterator.__iter__() is iterator)
+print("builtin", iter(iterator) is iterator)
+print("iteration", next(iterator), list(iterator))
+xs: list[int] = [4, 5]
+steps = []
+steps.append(iter(xs).__next__)
+print("bound", steps[0]())

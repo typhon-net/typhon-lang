@@ -1,0 +1,12 @@
+fields True strict b''  None
+one é 😀 X
+rest Y  False
+partial a b'\xe2\x82'  b'\xe2\x82' 3
+reset None b''  None 3 False
+sizes é 😀 Z False
+firstline 'ok\nx' b'\xff'
+error 0 1 invalid start byte
+duck é Z True False
+close closed-result True
+context True é False
+context-close True

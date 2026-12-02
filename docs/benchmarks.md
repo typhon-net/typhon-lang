@@ -63,10 +63,14 @@ output directory holds each generated entry script, diagnostics, and JSON measur
 | `base64` | URL-safe tokens, padded and unpadded buffers, standard buffers, alternate symbols, strict malformed inputs, and other supported bases | 8,192, 128, 128, 128, 512, 1,024, 128, 128, 128, 128, 128, 128 |
 | `csv` | Read short rows, long unquoted fields, quoted multiline fields, and escaped delimiters | 512, 512, 512, 512 |
 | `argparse` | Construct a parser and format its usage, parse options, select a subcommand, parse known arguments, format help, handle invalid integer input | 128, 128, 128, 128, 128, 128 |
+| `codecs` | Strict UTF-8 decode of 45,056 bytes, strict UTF-8 encode of 20,480 code points, warm registry lookup of `utf-8` | 64, 64, 4,096 |
 
 Each process checks a full result for every case outside the timer and computes a checksum for every warmup and measured
 batch. The runner checks the results against CPython before summarizing the measurements. It records the module provider,
 input and binary hashes, and individual samples.
+
+The original I/O entry runs in bigint mode because `_pyio` packs seek cookies wider than 64 bits. Its timings
+include that integer mode. The managed I/O entry uses Typhon's default checked 64-bit arithmetic.
 
 The defaults use three fresh processes per backend and rotate their order. Each process runs three warmup batches and
 five measured batches per case. Warmed time and .NET calling-thread allocation are reported separately from process

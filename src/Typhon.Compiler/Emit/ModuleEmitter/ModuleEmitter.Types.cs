@@ -218,7 +218,7 @@ namespace Typhon.Compiler.Emit
                     return "dynamic";
                 case AttributeExpr tupleField when TupleFieldOwner(tupleField) != null:
                     return "global::Typhon.Runtime.PyTupleGetter";
-                case AttributeExpr shadowed when IsInstanceClassDefault(shadowed) || NeedsSubclassAttributeLookup(shadowed): return "dynamic";
+                case AttributeExpr shadowed when IsInstanceClassDefault(shadowed) || NeedsSubclassAttributeLookup(shadowed) || UsesNativeInheritedFallback(shadowed): return "dynamic";
                 case AttributeExpr sm when InstanceMethodMayBeShadowed(sm): return "dynamic";
                 case AttributeExpr dict0 when dict0.Name == "__dict__": return "dynamic";
                 case AttributeExpr at when at.Target is NameExpr self && self.Id == "self" && _cls != null:
@@ -413,12 +413,12 @@ namespace Typhon.Compiler.Emit
                         return PyTuplePrefix + itemType + ">";
                     }
                     if (t.Elts.Count == 0) return "ValueTuple";
-                    string ItemType(Expr value) => AssignedValueType(value) ??
-                        (BoundMethodValue(value) != null ? "dynamic" : null);
+                    string ItemType(Expr value) => IsNone(value) ? "object?" :
+                        AssignedValueType(value) ?? (BoundMethodValue(value) != null ? "dynamic" : null);
                     if (t.Elts.Count == 1)
                     {
                         Expr element = t.Elts[0];
-                        string one = IsNone(element) ? "object?" : PyType(ItemType(element));
+                        string one = PyType(ItemType(element));
                         return one == null || one == TypeInference.Pending ? one : $"ValueTuple<{one}>";
                     }
                     // a long tuple of one item type is a data sequence (a table of numbers), not a record: PyTuple<T>
@@ -452,6 +452,7 @@ namespace Typhon.Compiler.Emit
                 return InferType(new CallExpr { Func = aliasTarget, Args = call.Args, Line = call.Line, Col = call.Col });
             if (CallableObjectCall(call) is CallExpr objectCall) return InferType(objectCall);
             if (FunctionValueCallType(call) is string fnCallType) return fnCallType;
+            if (NativeVoidInstanceCall(call) != null) return "dynamic";
             // an object whose attributes exist only at run time (argparse.Namespace(a=1)): late-bound, as its annotation is
             if (DottedName(call.Func) is string lbt && !IsShadowed(lbt.Split('.')[0]) && IsLateBoundDotNetType(lbt)) return "dynamic";
             if (IsDataclassReplace(call)) { string rt0 = InferType(call.Args[0].Value); return rt0 == TypeInference.Pending ? rt0 : rt0 ?? "dynamic"; }
@@ -568,6 +569,7 @@ namespace Typhon.Compiler.Emit
                     case "iter":
                     {
                         if (call.Args.Count != 1) return null;
+                        if (UsesPythonIteratorProtocol(call)) return "dynamic";
                         string elem = ElementTypeOf(InferType(call.Args[0].Value));
                         return elem == null || elem == TypeInference.Pending ? elem : $"global::Typhon.Runtime.PyIterator<{elem}>";
                     }

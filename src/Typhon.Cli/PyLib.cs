@@ -37,14 +37,26 @@ internal static class PyLib
         return true;
     }
 
+    /// <summary>The caller's explicit library root, or null when the caller uses default discovery.</summary>
+    public static string? GetConfiguredRoot()
+    {
+        if (Environment.GetEnvironmentVariable("TYPHON_PYLIB") is not { Length: > 0 } root) return null;
+        try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // An invalid explicit root still disables default discovery.
+            return "";
+        }
+    }
+
     static string? _discovered;
     static bool _searched;
 
     /// <summary>The Lib folder: the one given, TYPHON_PYLIB, or that of the python3 (python on Windows) on the PATH; null if none.</summary>
-    public static string? Resolve(string? given)
+    public static string? Resolve(string? given, string? configuredRoot)
     {
         if (given != null) return Directory.Exists(given) ? given : null;
-        if (Environment.GetEnvironmentVariable("TYPHON_PYLIB") is string env && env.Length > 0) return Directory.Exists(env) ? env : null;
+        if (configuredRoot != null) return Directory.Exists(configuredRoot) ? configuredRoot : null;
         lock (Directive)
         {
             if (_searched) return _discovered;

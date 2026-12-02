@@ -7,6 +7,8 @@
 namespace Typhon.Stdlib
 {
     using System;
+    using System.Buffers;
+    using System.Collections.Concurrent;
     using System.Globalization;
     using System.IO;
     using System.Text;
@@ -14,6 +16,9 @@ namespace Typhon.Stdlib
 
     internal static partial class codecs
     {
+        static readonly ConcurrentDictionary<string, CodecInfo> LookupCache = new(StringComparer.Ordinal);
+        static readonly SearchValues<char> RegistryKeyChanges = SearchValues.Create(" ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+
         public static readonly PyBytes BOM_UTF8 = new([0xef, 0xbb, 0xbf]);
         public static readonly PyBytes BOM_UTF16_LE = new([0xff, 0xfe]);
         public static readonly PyBytes BOM_UTF16_BE = new([0xfe, 0xff]);
@@ -27,35 +32,127 @@ namespace Typhon.Stdlib
         public static readonly PyBytes BOM64_LE = BOM_UTF32_LE, BOM64_BE = BOM_UTF32_BE;
 
         public static PyBytes encode(string obj, string encoding = "utf-8", string errors = "strict") =>
-            lookup(encoding).encode(obj, errors).Item1;
+            lookup(encoding).EncodeValue(obj, errors);
 
         public static string decode(object obj, string encoding = "utf-8", string errors = "strict") =>
             lookup(encoding).decode(obj, errors).Item1;
 
-        public static CodecInfo lookup(string encoding)
+        public static CodecInfo lookup(string encoding) =>
+            LookupCache.GetOrAdd(RegistryKey(encoding), static (key, requested) => ResolveCodec(key, requested), encoding);
+
+        public static IncrementalDecoderFactory getincrementaldecoder(string encoding) =>
+            lookup(encoding).incrementaldecoder ?? throw new LookupError(encoding);
+
+        public static IncrementalEncoderFactory getincrementalencoder(string encoding) =>
+            lookup(encoding).incrementalencoder ?? throw new LookupError(encoding);
+
+        static string RegistryKey(string encoding)
         {
+            if (!encoding.AsSpan().ContainsAny(RegistryKeyChanges)) return encoding;
+            return string.Create(encoding.Length, encoding, static (destination, source) =>
+            {
+                for (int i = 0; i < source.Length; i++)
+                {
+                    char character = source[i];
+                    destination[i] = character switch
+                    {
+                        ' ' => '-',
+                        >= 'A' and <= 'Z' => char.ToLowerInvariant(character),
+                        _ => character,
+                    };
+                }
+            });
+        }
+
+        static CodecInfo ResolveCodec(string key, string requested)
+        {
+            if (requested.Contains('\0')) throw new ArgumentException("embedded null character");
+
+            // The registry key preserves underscores and repeated punctuation. Only the standard
+            // search normalizes those spellings when it resolves a module through the alias table.
+            string normalized = encodings.normalize_encoding(key);
+            var aliases = encodings.aliases_.aliases;
+            if ((aliases.TryGetValue(normalized, out var alias) ||
+                 (normalized.Contains('.') && aliases.TryGetValue(normalized.Replace('.', '_'), out alias))) &&
+                StandardCodec(alias) is CodecInfo aliased)
+                return aliased;
+            if (StandardCodec(normalized) is CodecInfo standard) return standard;
+
             try
             {
-                if (IsIdna(encoding)) return new CodecInfo("idna");
-                string key = encoding.Trim().ToLowerInvariant().Replace('_', '-').Replace(' ', '-');
-                var codec = ByteOps.EncodingOf(key, "strict");
+                if (IsIdna(requested)) return new CodecInfo("idna");
+                string fallback = requested.Trim().ToLowerInvariant().Replace('_', '-').Replace(' ', '-');
+                var codec = ByteOps.EncodingOf(fallback, "strict");
                 return new CodecInfo(codec.WebName == "us-ascii" ? "ascii" : codec.WebName);
             }
             catch (Exception error) when (error is ArgumentException or NotSupportedException)
             {
-                throw new LookupError($"unknown encoding: {encoding}");
+                throw new LookupError($"unknown encoding: {requested}");
             }
         }
 
-        internal sealed class CodecInfo(string identifier)
+        // Only expose standard aliases for codecs with an existing backing implementation.
+        static CodecInfo? StandardCodec(string module) => module switch
         {
-            public string name => identifier;
+            "ascii" => new CodecInfo("ascii"),
+            "cp437" => new CodecInfo("cp437"),
+            "cp1252" => new CodecInfo("cp1252"),
+            "idna" => new CodecInfo("idna"),
+            "latin_1" => new CodecInfo("iso8859-1", "latin-1"),
+            "raw_unicode_escape" => new CodecInfo("raw-unicode-escape"),
+            "utf_8" => new CodecInfo("utf-8"),
+            "utf_8_sig" => new CodecInfo("utf-8-sig"),
+            "utf_16" => new CodecInfo("utf-16"),
+            "utf_16_le" => new CodecInfo("utf-16-le"),
+            "utf_16_be" => new CodecInfo("utf-16-be"),
+            "utf_32" => new CodecInfo("utf-32"),
+            "utf_32_le" => new CodecInfo("utf-32-le"),
+            "utf_32_be" => new CodecInfo("utf-32-be"),
+            _ => null,
+        };
+
+        internal sealed class CodecInfo(string publicName, string? backend = null)
+        {
+            readonly string _identifier = backend ?? publicName;
+
+            // All descriptors constructed here represent text encodings.
+            public bool _is_text_encoding = true;
+
+            public string name => publicName;
+            public IncrementalEncoderFactory? incrementalencoder => publicName switch
+            {
+                "utf-8" => Utf8EncoderFactory,
+                "utf-8-sig" => Utf8SigEncoderFactory,
+                "utf-16" => Utf16EncoderFactory,
+                "utf-16-le" => Utf16LeEncoderFactory,
+                "utf-16-be" => Utf16BeEncoderFactory,
+                "utf-32" => Utf32EncoderFactory,
+                "utf-32-le" => Utf32LeEncoderFactory,
+                "utf-32-be" => Utf32BeEncoderFactory,
+                _ => null,
+            };
+            public IncrementalDecoderFactory? incrementaldecoder => publicName switch
+            {
+                "utf-8" => Utf8DecoderFactory,
+                "utf-8-sig" => Utf8SigDecoderFactory,
+                "utf-16" => Utf16DecoderFactory,
+                "utf-16-le" => Utf16LeDecoderFactory,
+                "utf-16-be" => Utf16BeDecoderFactory,
+                "utf-32" => Utf32DecoderFactory,
+                "utf-32-le" => Utf32LeDecoderFactory,
+                "utf-32-be" => Utf32BeDecoderFactory,
+                _ => null,
+            };
             public (PyBytes, long) encode(string text, string errors = "strict") =>
-                (Builtins.encode(text, identifier, errors), Builtins.len(text));
+                (EncodeValue(text, errors), Builtins.len(text));
+
+            internal PyBytes EncodeValue(string text, string errors) =>
+                Builtins.encode(text, _identifier, errors);
+
             public (string, long) decode(object buffer, string errors = "strict")
             {
                 byte[] data = ByteOps.Buffer(buffer);
-                return (ByteOps.Decode(data, identifier, errors), data.LongLength);
+                return (ByteOps.Decode(data, _identifier, errors), data.LongLength);
             }
         }
 

@@ -1,0 +1,90 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def negative(error: UnicodeDecodeError):
+    return "<invalid>", -1
+
+
+codecs.register_error("audit-negative", negative)
+print(codecs.lookup_error("audit-negative") is negative)
+print(codecs.decode(b"A\xffZ", "UTF_8", "audit-negative"), b"A\xffZ".decode("u8", "audit-negative"))
+print(codecs.decode(b"clean", "utf-8", "audit-missing"))
+
+
+class Resume:
+    def __index__(self) -> int:
+        return -1
+
+
+def index_protocol(error: UnicodeDecodeError):
+    return "X", Resume()
+
+
+codecs.register_error("audit-index", index_protocol)
+print(b"A\xffZ".decode("utf8", "audit-index"))
+
+
+seen: list[UnicodeDecodeError] = []
+
+
+def mutate(error: UnicodeDecodeError):
+    seen.append(error)
+    print(error.encoding, error.object.hex(), error.start, error.end, str(error))
+    if len(seen) == 1:
+        error.encoding = "changed"
+        error.object = b"K\xffLM\xffZ"
+        error.start = 0
+        error.reason = "changed reason"
+        print(str(error))
+        return "X", 2
+    return "Y", -1
+
+
+codecs.register_error("audit-mutate", mutate)
+print(codecs.decode(b"A\xffZ", "utf8", "audit-mutate"))
+print(seen[0] is seen[1], seen[1].args)
+
+
+def sig(error: UnicodeDecodeError):
+    print(error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    return "<sig>", error.end
+
+
+codecs.register_error("audit-sig", sig)
+print(codecs.decode(b"\xef\xbb\xbfA\xe2\x82Z", "utf_8_sig", "audit-sig"))
+
+
+def bad_shape(error: UnicodeDecodeError):
+    return ["X", error.end]
+
+
+def bad_replacement(error: UnicodeDecodeError):
+    return b"X", error.end
+
+
+def bad_index(error: UnicodeDecodeError):
+    return "X", "2"
+
+
+def out_of_bounds(error: UnicodeDecodeError):
+    return "X", -9
+
+
+def bad_object(error: UnicodeDecodeError):
+    error.object = bytearray(b"abc")
+    return "X", 1
+
+
+codecs.register_error("audit-shape", bad_shape)
+codecs.register_error("audit-replacement", bad_replacement)
+codecs.register_error("audit-position", bad_index)
+codecs.register_error("audit-bounds", out_of_bounds)
+codecs.register_error("audit-object", bad_object)
+for name in ("audit-shape", "audit-replacement", "audit-position", "audit-bounds", "audit-object", "audit-missing"):
+    try:
+        print(b"A\xffZ".decode("utf-8", name))
+    except (TypeError, IndexError, LookupError) as error:
+        print(name, type(error).__name__, str(error))

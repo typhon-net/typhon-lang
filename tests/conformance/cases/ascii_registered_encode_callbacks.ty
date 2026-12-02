@@ -1,0 +1,81 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def raw_bytes(error: UnicodeEncodeError):
+    return b"\xff", -1
+
+
+codecs.register_error("audit-raw", raw_bytes)
+print(codecs.lookup_error("audit-raw") is raw_bytes)
+print(codecs.encode("AéZ", "US_ASCII", "audit-raw").hex())
+print("A😀😀éZ".encode("us_ascii", "audit-raw").hex())
+print(codecs.encode("AZ", "ascii", "audit-missing"))
+
+seen: list[UnicodeEncodeError] = []
+
+
+class Advance:
+    def __init__(self, value: int):
+        self.value = value
+
+    def __index__(self) -> int:
+        return self.value
+
+
+def step(error: UnicodeEncodeError):
+    seen.append(error)
+    print(error.start, error.end, str(error))
+    return "_", Advance(error.start + 1)
+
+
+codecs.register_error("audit-step", step)
+print(codecs.encode("A😀😀éZ", "ascii", "audit-step"))
+print(seen[0] is seen[2], seen[2].args[2], seen[2].args[3])
+
+rejected: list[UnicodeEncodeError] = []
+
+
+def reject_later(error: UnicodeEncodeError):
+    rejected.append(error)
+    if len(rejected) == 1:
+        error.object = "replacement"
+        error.encoding = "changed"
+        return "!", error.end
+    print(ascii(error.object), error.start, error.end)
+    position = error.end
+    error.start = 0
+    error.reason = "mutated reason"
+    return "Qé", position
+
+
+codecs.register_error("audit-reject", reject_later)
+try:
+    "😀AéZ".encode("ascii", "audit-reject")
+except UnicodeEncodeError as error:
+    print(error is rejected[0], error is rejected[1], str(error))
+    print(error.args[2], error.args[3])
+
+
+def bad_replacement(error: UnicodeEncodeError):
+    return bytearray(b"X"), error.end
+
+
+def bad_index(error: UnicodeEncodeError):
+    return "é", "2"
+
+
+def bad_position(error: UnicodeEncodeError):
+    return "é", -9
+
+
+codecs.register_error("audit-bad-replacement", bad_replacement)
+codecs.register_error("audit-bad-index", bad_index)
+codecs.register_error("audit-bad-position", bad_position)
+for policy in ("audit-bad-replacement", "audit-bad-index", "audit-bad-position", "audit-missing"):
+    try:
+        print("A😀Z".encode("ascii", policy))
+    except (TypeError, IndexError, LookupError) as error:
+        print(type(error).__name__, str(error))

@@ -1,0 +1,17 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+breaks = ["\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+for sep in breaks:
+    text = "a" + sep + "b" + sep
+    print(ord(sep), text.splitlines() == ["a", "b"],
+          text.splitlines(False) == ["a", "b"],
+          text.splitlines(True) == ["a" + sep, "b" + sep])
+
+print("empty", "".splitlines() == [], "".splitlines(True) == [])
+print("leading", "\n\na".splitlines() == ["", "", "a"])
+print("trailing", "a\n\n".splitlines() == ["a", ""])
+print("crlf", "a\r\nb\rc\n".splitlines(True) == ["a\r\n", "b\r", "c\n"])
+print("plain", "a\x1fb😀".splitlines() == ["a\x1fb😀"])
+print("keyword", "a\nb".splitlines(keepends=True) == ["a\n", "b"])
+print("bytes", b"a\x85b\nc".splitlines() == [b"a\x85b", b"c"])

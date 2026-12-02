@@ -1,0 +1,64 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import sys
+
+native_little = sys.byteorder == "little"
+native_encoding = "utf-16-le" if native_little else "utf-16-be"
+
+def report(label: str, data: bytes, encoding: str, native_error: bool = False, normalized_hex: str = ""):
+    first = None
+    for api in ("method", "codec", "constructor", "mutable", "view"):
+        try:
+            if api == "method":
+                data.decode(encoding)
+            elif api == "codec":
+                codecs.decode(data, encoding, "strict")
+            elif api == "constructor":
+                str(data, encoding)
+            elif api == "mutable":
+                bytearray(data).decode(encoding)
+            else:
+                codecs.decode(memoryview(data), encoding)
+        except UnicodeDecodeError as error:
+            assert type(error.object) is bytes
+            assert error.object == data
+            assert error.args[1] is error.object
+            if len(data) > 1:
+                assert error.object is not data
+            name = error.encoding
+            message = str(error)
+            if native_error:
+                assert name == native_encoding
+                name = "utf-16-native"
+                message = message.replace(native_encoding, name)
+            raw = normalized_hex if normalized_hex else error.object.hex()
+            details = (name, raw, error.start, error.end, error.reason, message)
+            if api == "method":
+                first = details
+            else:
+                assert details == first
+        else:
+            assert False, label
+    print(label, first)
+
+report("frozen BOM", bytes.fromhex("feff0041d800005a"), "utf-16")
+report("frozen odd", bytes.fromhex("410000"), "utf-16-le")
+report("little high before normal", bytes.fromhex("41003dd85a00"), "utf-16-le")
+report("big high before normal", bytes.fromhex("0041d83d005a"), "utf-16-be")
+report("big BOM high plus odd", bytes.fromhex("feff0041d83dde"), "utf-16")
+report("little BOM high plus odd", bytes.fromhex("fffe41003dd800"), "utf-16")
+report("big lone low", bytes.fromhex("0041de00"), "utf-16-be")
+report("little lone low", bytes.fromhex("410000de"), "utf-16-le")
+report("two highs before odd", bytes.fromhex("41003dd83ed800"), "utf-16-le")
+report("explicit BOM in error input", bytes.fromhex("feff0041de00"), "utf-16-be")
+report("partial BOM", b"\xff", "utf-16", native_error=True)
+
+native_text = b"A\0" if native_little else b"\0A"
+print("no BOM", native_text.decode("utf-16"))
+report("native odd without BOM", native_text + b"x", "utf-16", native_error=True, normalized_hex="410078")
+print("BOM only", repr(b"\xff\xfe".decode("utf-16")), repr(b"\xfe\xff".decode("utf-16")))
+print("explicit BOM text", ascii(b"\xff\xfe\xfe\xff".decode("utf-16-le")),
+      ascii(b"\xfe\xff\xff\xfe".decode("utf-16-be")))
+print("nonstrict policy", ascii(b"A\0x".decode("utf-16-le", "replace")), b"A\0x".decode("utf-16-le", "ignore"))

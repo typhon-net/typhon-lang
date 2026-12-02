@@ -1,0 +1,10 @@
+from typing import Any
+
+def append_record(records: list[tuple[Any, Any, Any, object]], value: int):
+    records.append(('added', value, None, None))
+    return len(records)
+
+records: list[tuple[Any, Any, Any, object]] = [('start', 1, None, None)]
+alias = records
+print(append_record(records, 9), records, alias is records)
+print(append_record(alias, 3), records, alias is records)

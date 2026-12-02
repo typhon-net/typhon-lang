@@ -1,0 +1,50 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def report(label: str, encoding: str, errors: str, text: str, via_codecs: bool):
+    try:
+        if via_codecs:
+            value = codecs.encode(text, encoding, errors)
+        else:
+            value = text.encode(encoding, errors)
+        print(label, value.hex())
+    except UnicodeEncodeError as error:
+        print(label, error.encoding, ascii(error.object), error.start, error.end, error.reason)
+    except LookupError as error:
+        print(label, type(error).__name__, str(error))
+
+
+for label, encoding, errors, text in (
+    ("escape", "U8", "surrogateescape", "😀A\udc80\udcffZ"),
+    ("escape-sig", "utf_8_sig", "surrogateescape", "A\udc80\udcffZ"),
+    ("mixed-escape", "utf_8_sig", "surrogateescape", "😀A\udc80\ud800Z"),
+    ("pass-sig", "utf_8_sig", "surrogatepass", "😀A\ud800\ud801Z"),
+    ("pass-around-scalar", "UTF_8", "surrogatepass", "A\ud800😀\udcffZ"),
+    ("clean-unknown", "UTF_8", "audit-missing", "Aé😀Z"),
+    ("empty-sig", "utf_8_sig", "audit-missing", ""),
+    ("unknown", "utf8", "audit-missing", "A\ud800Z"),
+    ("xml", "utf8", "xmlcharrefreplace", "A\ud800Z"),
+    ("name", "utf_8_sig", "namereplace", "A\ud800Z"),
+):
+    report(label, encoding, errors, text, True)
+    report(label, encoding, errors, text, False)
+
+report("normalized", "utf@@8", "surrogateescape", "A\udcffZ", True)
+
+
+def raw(error: UnicodeEncodeError):
+    print(error.encoding, error.start, error.end)
+    return b"\xff", -1
+
+
+def rejected(error: UnicodeEncodeError):
+    return "é", error.end
+
+
+codecs.register_error("audit-raw", raw)
+codecs.register_error("audit-rejected", rejected)
+report("raw-sig", "utf_8_sig", "audit-raw", "😀A\ud800Z", True)
+report("rejected", "utf8", "audit-rejected", "😀A\ud800Z", False)

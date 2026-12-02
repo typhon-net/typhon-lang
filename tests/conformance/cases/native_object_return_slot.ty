@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from codecs import StreamWriter
+
+
+class FallThrough(StreamWriter):
+    def reset(self):
+        print("fall through")
+
+
+class BareReturn(StreamWriter):
+    def reset(self):
+        print("bare return")
+        return
+
+
+class ReturnValue(StreamWriter):
+    def reset(self):
+        return "value"
+
+
+print(FallThrough(None).reset() is None)
+print(BareReturn(None).reset() is None)
+print(ReturnValue(None).reset())

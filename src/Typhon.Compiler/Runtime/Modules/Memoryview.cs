@@ -229,6 +229,17 @@ internal sealed class memoryview : global::System.Collections.Generic.IEnumerabl
         return r;
     }
 
+    internal global::System.Span<byte> WritableContiguousBytes()
+    {
+        var buffer = Buffer();
+        if (_stride != _itemsize && _count > 1)
+            throw new global::Typhon.Runtime.BufferError("memoryview: underlying buffer is not C-contiguous");
+        if (_readonly) throw new global::System.InvalidCastException("cannot modify read-only memory");
+        if (_count == 0) return global::System.Span<byte>.Empty;
+        At(buffer, _count - 1); // Validate the entire view against the current exporter.
+        return buffer.Slice(_offset, _count * _itemsize);
+    }
+
     /// <summary>Writes bytes into the view from its start (readinto into a memoryview).</summary>
     internal void Fill(global::System.ReadOnlySpan<byte> data)
     {

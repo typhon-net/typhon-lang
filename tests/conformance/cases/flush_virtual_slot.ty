@@ -1,0 +1,48 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+class Base:
+    def flush(self):
+        pass
+
+
+class BufferedBase(Base):
+    pass
+
+
+class Buffered(BufferedBase):
+    def flush(self):
+        pass
+
+
+class TextBase(Base):
+    pass
+
+
+class Text(TextBase):
+    def flush(self):
+        pass
+
+
+class Sink:
+    def flush(self):
+        return "forwarded"
+
+
+class Pair(BufferedBase):
+    def __init__(self, sink: Any):
+        self.sink = sink
+
+    def flush(self):
+        return self.sink.flush()
+
+
+def invoke(stream: Base):
+    return stream.flush()
+
+
+print(invoke(Base()) is None, invoke(Buffered()) is None, invoke(Text()) is None)
+print(invoke(Pair(Sink())))

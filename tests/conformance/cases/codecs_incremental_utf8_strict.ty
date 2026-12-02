@@ -1,0 +1,43 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for encoding in ("utf-8", "utf-8-sig"):
+    factory = codecs.getincrementaldecoder(encoding)
+    print(encoding, factory is codecs.lookup(encoding).incrementaldecoder)
+    decoder = factory("strict")
+    print("initial", decoder.getstate())
+    print("one", decoder.decode(b"A\xe2"), decoder.getstate())
+    state = decoder.getstate()
+    restored = factory()
+    restored.setstate(state)
+    print("restored", restored.decode(b"\x82\xacZ", True), restored.getstate())
+    try:
+        decoder.decode(b"X", False)
+    except UnicodeDecodeError as error:
+        print("invalid", error.encoding, error.object.hex(), error.start, error.end, error.reason, decoder.getstate())
+    print("after-error", decoder.decode(b"\x82\xac", True), decoder.getstate())
+    print("after-final", decoder.decode(b"!"))
+    decoder.reset()
+    print("reset", decoder.getstate())
+    try:
+        decoder.decode(b"\xf0\x9f", True)
+    except UnicodeDecodeError as error:
+        print("truncated", error.encoding, error.object.hex(), error.start, error.end, error.reason, decoder.getstate())
+
+sig = codecs.lookup("utf-8-sig").incrementaldecoder()
+print("sig-one", sig.decode(b"\xef"), sig.getstate())
+saved = sig.getstate()
+copy = codecs.getincrementaldecoder("utf-8-sig")()
+copy.setstate(saved)
+print("sig-two", copy.decode(b"\xbb"), copy.getstate())
+print("sig-three", copy.decode(b"\xbfA", True), copy.getstate())
+sig.reset()
+print("partial", sig.decode(b"\xef\xbb", True), sig.getstate())
+try:
+    sig.decode(b"\xbf\xe2", True)
+except UnicodeDecodeError as error:
+    print("sig-error", error.encoding, error.object.hex(), error.start, error.end, error.reason, sig.getstate())
+sig.reset()
+print("sig-reset", sig.decode(b"\xef\xbb\xbfB", True), sig.getstate())

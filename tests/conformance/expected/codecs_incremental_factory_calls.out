@@ -1,0 +1,16 @@
+utf-8 True
+strict A (b'\xe2', 0)
+€ (b'', 0)
+strict A (b'\xe2', 0)
+€ (b'', 0)
+strict A (b'\xe2', 0)
+€ (b'', 0)
+descriptor Z (b'', 0)
+utf-8-sig True
+strict A (b'\xe2', 0)
+€ (b'', 0)
+strict A (b'\xe2', 0)
+€ (b'', 0)
+strict A (b'\xe2', 0)
+€ (b'', 0)
+descriptor Z (b'', 0)

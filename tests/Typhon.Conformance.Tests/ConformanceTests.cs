@@ -53,6 +53,7 @@ public sealed class ConformanceTests(ITestOutputHelper output)
         var env = new Dictionary<string, string> { ["TYPHON_SERVER"] = "1", ["TYPHON_SERVER_IDLE_SECONDS"] = "60" };
         var start = Suite.Run("dotnet", [Suite.Cli, "server", "start"], TimeSpan.FromMinutes(1), env);
         Assert.True(start.ExitCode == 0, "typhon server start failed\n" + start.StdErr);
+        CheckPyLibRootSelection(env);
         var failures = new List<string>();
         foreach (var name in Suite.CaseNames().Where(n => !Suite.KnownFailures.ContainsKey(n)))
         {
@@ -62,6 +63,47 @@ public sealed class ConformanceTests(ITestOutputHelper output)
             else output.WriteLine($"{name}: ok");
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
+
+    static void CheckPyLibRootSelection(Dictionary<string, string> serverEnv)
+    {
+        string directory = Directory.CreateTempSubdirectory("typhon-pylib-root-").FullName;
+        try
+        {
+            const string module = "_typhon_pylib_environment_probe";
+            string entry = Path.Combine(directory, "entry.ty");
+            string MakeRoot(string value)
+            {
+                string root = Directory.CreateDirectory(Path.Combine(directory, value)).FullName;
+                File.WriteAllText(Path.Combine(root, module + ".py"), $"VALUE = \"{value}\"\n");
+                return root;
+            }
+
+            string a = MakeRoot("A");
+            string b = MakeRoot("B");
+            File.WriteAllText(entry, $"#:pylib\n#:pylib-source {module}\nfrom {module} import VALUE\nprint(VALUE)\n");
+            var env = new Dictionary<string, string>(serverEnv)
+            {
+                ["TYPHON_CACHE"] = "1",
+                ["TYPHON_CACHE_DIR"] = Path.Combine(directory, "cache"),
+            };
+
+            void Run(string root, string expected, string route, params string[] flags)
+            {
+                env["TYPHON_PYLIB"] = root;
+                var result = Suite.Run("dotnet", [Suite.Cli, "run", "--time", entry, .. flags], TimeSpan.FromMinutes(1), env);
+                Assert.True(result.ExitCode == 0, result.StdErr);
+                Assert.Equal(expected + "\n", Suite.Normalize(result.StdOut));
+                Assert.Contains(route, result.StdErr);
+            }
+
+            Run(b, "B", "compiled in", "--no-server", "--no-cache");
+            Run(a, "A", "compiled by the compile server");
+            Run(b, "B", "compiled by the compile server");
+            Run(b, "B", "cached build", "--no-server");
+            Run(a, "A", "cached build", "--no-server");
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 
     /// <summary>

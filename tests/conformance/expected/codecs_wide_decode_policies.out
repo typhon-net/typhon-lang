@@ -1,0 +1,46 @@
+16-high-odd replace 'A\ufffd'
+16-high-odd ignore 'A'
+16-high-odd backslashreplace 'A\\x00\\xd8\\xff'
+16-high-odd surrogatepass utf-16-le 410000d8ff 4 5 truncated data 2 5 unexpected end of data True
+16-be-bom replace 'A\ufffdZ'
+16-be-bom ignore 'AZ'
+16-be-bom backslashreplace 'A\\xd8\\x00Z'
+16-be-bom surrogatepass 'A\ud800Z'
+32-high-tail replace 'A\ufffd\ufffd'
+32-high-tail ignore 'A'
+32-high-tail backslashreplace 'A\\x00\\xd8\\x00\\x00\\xff'
+32-high-tail surrogatepass utf-32-le 4100000000d80000ff 8 9 truncated data 4 8 code point in surrogate code point range(0xd800, 0xe000) True
+32-over-tail replace 'A\ufffd\ufffd'
+32-over-tail ignore 'A'
+32-over-tail backslashreplace 'A\\x00\\x00\\x11\\x00\\xff'
+32-over-tail surrogatepass utf-32-le 4100000000001100ff 4 8 code point not in range(0x110000) 4 8 code point not in range(0x110000) True
+32-be-invalid replace '\ufffd\ufffd'
+32-be-invalid ignore ''
+32-be-invalid backslashreplace '\\x00\\x11\\x00\\x00\\x5a\\x00\\x00\\x00'
+32-be-invalid surrogatepass utf-32-be 001100005a000000 0 4 code point not in range(0x110000) 0 4 code point not in range(0x110000) True
+16-pass 'A' (b'\x00\xd8', 0) '\ud800Z' True
+16-pair 'A' (b'=\xd8\x00', 0) '\U0001f600Z' True
+32-pass 'A\ud800' (b'', 0) 'Z' True
+32-partial 'A' (b'\x00\xd8\x00', 0) '\ud800Z' True
+flush utf-16-le replace '' (b'\x00\xd8', 0) '\ufffd' (b'', 0)
+flush utf-16-le ignore '' (b'\x00\xd8', 0) '' (b'', 0)
+flush utf-16-le backslashreplace '' (b'\x00\xd8', 0) '\\x00\\xd8' (b'', 0)
+flush utf-16-le surrogatepass '' (b'\x00\xd8', 0) '\ud800' (b'', 0)
+flush utf-32-le replace '\ufffd' (b'', 0) '' (b'', 0)
+flush utf-32-le ignore '' (b'', 0) '' (b'', 0)
+flush utf-32-le backslashreplace '\\x00\\xd8\\x00\\x00' (b'', 0) '' (b'', 0)
+flush utf-32-le surrogatepass '\ud800' (b'', 0) '' (b'', 0)
+before failure utf-16-le 'A' (b'\x00\xd8', 0)
+resume surrogatepass utf-16-le 00d8ff 2 3 truncated data 0 3 unexpected end of data True
+state unchanged True
+before failure utf-32-le 'A' (b'\x00\xd8\x00', 0)
+resume surrogatepass utf-32-le 00d80000ff 4 5 truncated data 0 4 code point in surrogate code point range(0xd800, 0xe000) True
+state unchanged True
+split BOM utf-16 '' 'A\ud800Z' True
+split BOM utf-32 '' 'A\ud800Z' True
+valid unknown A
+malformed unknown unknown error handler name 'audit-wide-unknown'
+surrogateescape utf-16 utf-16-be feff0041d800005a 7 8 truncated data 4 6 illegal UTF-16 surrogate True
+surrogateescape utf-32 'A\udcff'
+shorter AXL (b'\x00\xd8Z\x00', 0)
+longer XD (b'', 0)

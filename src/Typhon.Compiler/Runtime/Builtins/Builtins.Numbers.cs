@@ -573,12 +573,18 @@ namespace Typhon.Runtime
             IndexValueOrNull(value) ??
             throw new InvalidCastException($"'{PyTypeName(__type_of(value))}' object cannot be interpreted as an integer");
 
-        internal static object? IndexValueOrNull(object? value)
+        static object? PrimitiveIndexValueOrNull(object? value)
         {
             if (AsInt(value, out long integer)) return integer;
             if (value is bool flag) return flag ? 1L : 0L;
             if (value is BigInteger wide) return wide;
             if (value is ulong unsigned) return unsigned <= long.MaxValue ? (object)(long)unsigned : new BigInteger(unsigned);
+            return null;
+        }
+
+        internal static object? IndexValueOrNull(object? value)
+        {
+            if (PrimitiveIndexValueOrNull(value) is object primitive) return primitive;
             if (value != null && TryGetAttr(value, "__index__", out var index))
             {
                 BigInteger result = IntProtocolResult(value, "__index__", (object?)__invoke(index, []));

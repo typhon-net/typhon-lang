@@ -1,0 +1,15 @@
+created
+source-start
+first €
+rest ['Z']
+decode-sig ['😀Z']
+decode-empty []
+encode-empty []
+utf16-empty-bom True
+utf16-chunks 3 True True
+sig-encode ['efbbbf', '41']
+missing-created
+missing-on-next
+final-error utf-8 e2 0 1 unexpected end of data
+keyword-created
+keyword-on-next

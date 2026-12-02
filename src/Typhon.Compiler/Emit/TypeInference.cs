@@ -394,6 +394,22 @@ namespace Typhon.Compiler.Emit
             return parts.Any(x => x.Length == 0 || x.Contains(' ') && !x.Contains('<') && !x.Contains('(')) ? null : parts;
         }
 
+        static int? FixedTupleArity(string type)
+        {
+            if (type == "ValueTuple") return 0;
+            if (type.StartsWith("ValueTuple<", StringComparison.Ordinal) && type.EndsWith(">")) return 1;
+            return TupleParts(type)?.Count;
+        }
+
+        bool IsObservedEmptyListField(string key)
+        {
+            const string separator = "|self.";
+            int field = key.LastIndexOf(separator, StringComparison.Ordinal);
+            return field >= 0 && Obs.Fields.TryGetValue(key.Substring(0, field), out var fields) &&
+                fields.TryGetValue(key.Substring(field + separator.Length), out var type) &&
+                type.StartsWith("List<", StringComparison.Ordinal);
+        }
+
         // ───────────────────────────── targets ─────────────────────────────
 
         void CollectTargets(ProjectContext p)
@@ -568,9 +584,15 @@ namespace Typhon.Compiler.Emit
             // (a container only fallback bodies filled this pass keeps what typed code gave it before: whether a typed body is
             // emitted can change from pass to pass, the container's type should not flip with it)
             foreach (var kv in Obs.FallbackElements)
+            {
                 if (!Obs.Elements.ContainsKey(kv.Key))
                     if (Elements.TryGetValue(kv.Key, out var typedBefore) && !typedBefore.Contains("dynamic")) elements[kv.Key] = typedBefore;
                     else if (UnifyElements(kv.Value) is string fu) elements[kv.Key] = fu;
+                // A late-bound method can append a different tuple shape to the same instance list.
+                if (elements.TryGetValue(kv.Key, out var item) && FixedTupleArity(item) is int arity &&
+                    IsObservedEmptyListField(kv.Key) && kv.Value.Any(type => FixedTupleArity(type) is int other && other != arity))
+                    elements[kv.Key] = "dynamic";
+            }
             // A typed consumer and its aliases need the same container instance as the empty builder.
             foreach (var kv in Obs.ExpectedElements)
                 if (kv.Value.Distinct().Count() == 1)

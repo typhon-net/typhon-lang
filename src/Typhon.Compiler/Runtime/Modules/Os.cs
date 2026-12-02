@@ -1236,6 +1236,34 @@ namespace Typhon.Stdlib
             catch (NotSupportedException) { throw OsErrors.BadFd(); }
         }
 
+        /// <summary>Read once into a writable contiguous buffer and return the number of bytes read.</summary>
+        public static long readinto([PyPositionalOnly] long fd, [PyPositionalOnly] object? buffer)
+        {
+            Span<byte> destination = buffer switch
+            {
+                PyByteArray array => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(array.Buffer),
+                global::memoryview view => view.WritableContiguousBytes(),
+                byte[] bytes => bytes,
+                _ => throw new InvalidCastException("a writable bytes-like object is required"),
+            };
+            var stream = Fd(fd).Stream;
+            try
+            {
+                if (!stream.CanRead) throw OsErrors.BadFd();
+                if (OperatingSystem.IsLinux() && stream is FileStream { CanSeek: false })
+                {
+                    // The native nonseekable path takes an array whose length is the exact read limit.
+                    var bytes = new byte[destination.Length];
+                    int count = TransferLinuxDescriptor(fd, stream, bytes, write: false);
+                    bytes.AsSpan(0, count).CopyTo(destination);
+                    return count;
+                }
+                return stream.Read(destination);
+            }
+            catch (ObjectDisposedException) { throw OsErrors.BadFd(); }
+            catch (NotSupportedException) { throw OsErrors.BadFd(); }
+        }
+
         /// <summary>write(fd, data): writes the bytes, returns how many.</summary>
         public static long write(long fd, object data)
         {

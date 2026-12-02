@@ -503,8 +503,9 @@ namespace Typhon.Compiler.Emit
                         bool incompatibleClass = known != valueType &&
                             (valueClass != null && (ClassKeyOfType(known, out _) != null && !DerivesFromType(valueType, known) ||
                                  inferredLocal && IsPythonContainer(known)) ||
-                             inferredLocal && IncompatibleNativeClass(known, valueType) ||
-                             _scope?.InferredParameters?.Contains(n.Id) == true && IncompatibleScalarAndClass(known, valueType));
+                             inferredLocal && IncompatibleWithNativeClass(known, valueType) ||
+                             (_scope?.InferredParameters?.Contains(n.Id) == true ||
+                              inferredLocal && !_scope.Params.Contains(n.Id)) && IncompatibleScalarAndClass(known, valueType));
                         bool CallableValue(string type) => type is "global::System.Type" or "System.Type" ||
                             FunctionOfType(type, out _, out _);
                         bool differentFunction = known != valueType && CallableValue(known) &&
@@ -890,10 +891,16 @@ namespace Typhon.Compiler.Emit
             }
         }
 
-        bool IncompatibleNativeClass(string target, string value) =>
-            DotNetMeta(target) is string targetMeta && IsNativePythonClass(targetMeta) &&
-            DotNetMeta(value) is string valueMeta && IsNativePythonClass(valueMeta) &&
-            _r is RoslynTypeResolver resolver && resolver.RuntimeTypeMatches(valueMeta, targetMeta, requireSealed: false) == false;
+        bool IncompatibleWithNativeClass(string target, string value)
+        {
+            if (DotNetMeta(target) is not string targetMeta || !IsNativePythonClass(targetMeta) ||
+                _r is not RoslynTypeResolver resolver) return false;
+            if (DotNetMeta(value) is string valueMeta && IsNativePythonClass(valueMeta))
+                return resolver.RuntimeTypeMatches(valueMeta, targetMeta, requireSealed: false) == false;
+            return ClassKeyOfType(value?.TrimEnd('?'), out _) is string sourceKey &&
+                ClassDefOfKey(sourceKey) is ClassDef source &&
+                ProvesSourceClassUnrelatedToNative(source, targetMeta, resolver);
+        }
 
         bool IncompatibleScalarAndClass(string left, string right)
         {

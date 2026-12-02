@@ -1,0 +1,19 @@
+exported True True
+encode (b'A\xf0\x9f\x98\x80', 2) (b'A\xc3\xa9', 2)
+decode-default ('A', 1)
+decode-complete ('Aé', 3)
+bom-is-text efbbbf
+partial-replace ('A�', 2)
+partial-unknown ('A', 1)
+encode-unknown-valid (b'A', 1)
+final-error utf-8 41e2 1 2 unexpected end of data False True
+unknown-error unknown error handler name 'utf8-probe-missing'
+callback utf-8 41ffe2 1 2 invalid start byte
+registered ('A<X>', 2)
+registered-mutation ('A<M>', 1)
+encode-callback utf-8 1 2 surrogates not allowed
+registered-encode (b'A!', 2)
+callback utf-8 41ffe2 1 2 invalid start byte
+strict-override ('A<X>', 2)
+encode-named-error TypeError
+decode-named-error TypeError

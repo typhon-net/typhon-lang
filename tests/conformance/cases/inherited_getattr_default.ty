@@ -1,0 +1,32 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+
+class Target:
+    def __init__(self):
+        self.label = "value"
+
+    def marker(self):
+        return "method"
+
+
+class Forward:
+    def __init__(self, target):
+        self.target = target
+
+    def __getattr__(self, name, lookup=getattr):
+        return lookup(self.target, name)
+
+
+class Child(Forward):
+    pass
+
+
+target = Target()
+proxy = Child(target)
+print("constructed", proxy.target is target)
+print("value", getattr(proxy, "label"))
+method = getattr(proxy, "marker")
+print("bound", callable(method))
+print("method", method())
+print("missing", hasattr(proxy, "missing"))

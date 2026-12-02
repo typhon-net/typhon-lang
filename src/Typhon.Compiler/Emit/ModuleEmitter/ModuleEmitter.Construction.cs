@@ -78,18 +78,22 @@ namespace Typhon.Compiler.Emit
                         bool emitFallback = Ti.Fallback.Contains(it.Key);
                         foreach (var types in baseSigs)
                         {
-                            var tps = it.Params.Select((p, i) => $"{(types[i] == TypeInference.Declared ? ParameterType(p) : types[i])} {Esc(p.Name)}").ToList();
-                            var defaults = new string[tps.Count];
-                            for (int i = 0; i < tps.Count; i++)
+                            var tps = new List<string>(it.Params.Count);
+                            var defaults = new string[it.Params.Count];
+                            for (int i = 0; i < it.Params.Count; i++)
                             {
                                 var p = it.Params[i];
-                                string pt = types[i] == TypeInference.Declared ? ParameterType(p) : types[i];
+                                bool declared = types[i] == TypeInference.Declared;
+                                string pt = declared ? ParameterType(p) : types[i];
+                                // A concrete inferred type is spelled in the initializer's module.
+                                string forwarded = declared ? pt : VisibleInferredType(it.Module, pt) ?? pt;
+                                tps.Add($"{forwarded} {Esc(p.Name)}");
                                 if (p.Default == null || emitFallback) continue;
                                 if (!ClassDeclarationResolver(py).IsConstantDefault(p.Default))
                                 {
                                     if (p.Annotation != null || InferType(p.Default) == pt)
                                     {
-                                        tps[i] = DefinitionDefaultParameter(pt, Esc(p.Name), out defaults[i]);
+                                        tps[i] = DefinitionDefaultParameter(forwarded, Esc(p.Name), out defaults[i]);
                                     }
                                     continue;
                                 }

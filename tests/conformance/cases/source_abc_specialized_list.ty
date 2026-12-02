@@ -1,0 +1,16 @@
+#:pylib
+#:pylib-source abc
+from abc import ABC
+
+class Wrapper(ABC):
+    def __init__(self, value=None):
+        self.data = []
+        if value is not None:
+            if type(value) == type(self.data):
+                self.data[:] = value
+            elif isinstance(value, Wrapper):
+                self.data[:] = value.data[:]
+            else:
+                self.data = list(value)
+
+print("list", Wrapper(["a", "b", "a"]).data)

@@ -7,11 +7,14 @@
 namespace Typhon.Stdlib
 {
     using System;
+    using System.Buffers;
     using System.Buffers.Binary;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.IO;
     using System.Linq;
+    using System.Numerics;
+    using System.Runtime.CompilerServices;
     using System.Text;
     using Typhon.Runtime;
 
@@ -43,6 +46,42 @@ namespace Typhon.Stdlib
             if (!Builtins.callable(error_handler)) throw new InvalidCastException("handler must be callable");
             ErrorHandlers[name] = error_handler;
         }
+
+        internal static (string Replacement, long Position) InvokeDecodeErrorHandler(object handler, UnicodeDecodeError error)
+        {
+            var (replacement, position) = InvokeErrorHandler(handler, error, encoding: false);
+            return ((string)replacement, position);
+        }
+
+        internal static (object Replacement, long Position) InvokeEncodeErrorHandler(object handler, UnicodeEncodeError error) =>
+            InvokeErrorHandler(handler, error, encoding: true);
+
+        static (object Replacement, long Position) InvokeErrorHandler(object handler, UnicodeError error, bool encoding)
+        {
+            string invalidResult = encoding ? "encoding error handler must return (str/bytes, int) tuple"
+                                            : "decoding error handler must return (str, int) tuple";
+            if ((object?)Builtins.__invoke(handler, [error]) is not ITuple { Length: 2 } pair)
+                throw new InvalidCastException(invalidResult);
+            object replacement = pair[0] switch
+            {
+                string text => text,
+                PyString text => text.Text,
+                PyStrEnum member => member.value,
+                PyBytes bytes when encoding => bytes,
+                _ => throw new InvalidCastException(invalidResult),
+            };
+            object index = Builtins.__index_value(pair[1]);
+            long position = index switch
+            {
+                long number => number,
+                BigInteger number when number >= long.MinValue && number <= long.MaxValue => (long)number,
+                _ => throw new OverflowException("Python int too large to convert to C ssize_t"),
+            };
+            return (replacement, position);
+        }
+
+        static InvalidCastException UnsupportedErrorCallback(string type) =>
+            new($"don't know how to handle {type} in error callback");
 
         static (object, long) HandleError(string handler, object? value)
         {
@@ -98,7 +137,7 @@ namespace Typhon.Stdlib
                 }
             }
             string type = value == null ? "NoneType" : Builtins.PyTypeName(value.GetType());
-            throw new InvalidCastException($"don't know how to handle {type} in error callback");
+            throw UnsupportedErrorCallback(type);
         }
 
         static IEnumerable<int> TextPoints(string text)
@@ -147,8 +186,8 @@ namespace Typhon.Stdlib
         {
             if (handler == "surrogateescape")
             {
-                if (selected.Any(value => value is < 0xdc80 or > 0xdcff)) throw error;
-                return selected.Select(value => (byte)(value - 0xdc00)).ToArray();
+                if (selected.Any(value => !IsSurrogateEscape(value))) throw error;
+                return selected.Select(SurrogateEscapeByte).ToArray();
             }
 
             var (width, little) = SurrogateFormat(error.encoding);
@@ -159,9 +198,8 @@ namespace Typhon.Stdlib
             {
                 if (width == 1)
                 {
-                    output.WriteByte((byte)(0xe0 | value >> 12));
-                    output.WriteByte((byte)(0x80 | value >> 6 & 0x3f));
-                    output.WriteByte((byte)(0x80 | value & 0x3f));
+                    WriteUtf8Surrogate(buffer, value);
+                    output.Write(buffer[..3]);
                 }
                 else
                 {
@@ -176,6 +214,40 @@ namespace Typhon.Stdlib
                 }
             }
             return output.ToArray();
+        }
+
+        static bool IsSurrogateEscape(int value) => value is >= 0xdc80 and <= 0xdcff;
+        static byte SurrogateEscapeByte(int value) => (byte)(value - 0xdc00);
+
+        static void WriteUtf8Surrogate(Span<byte> output, int value)
+        {
+            output[0] = (byte)(0xe0 | value >> 12);
+            output[1] = (byte)(0x80 | value >> 6 & 0x3f);
+            output[2] = (byte)(0x80 | value & 0x3f);
+        }
+
+        // The UTF-8 encoder has already isolated a contiguous run of lone surrogate code units.
+        internal static int WriteUtf8Surrogates(IBufferWriter<byte> output, ReadOnlySpan<char> input, bool escape)
+        {
+            if (escape)
+            {
+                var bytes = output.GetSpan(input.Length);
+                int count = 0;
+                while (count < input.Length && IsSurrogateEscape(input[count]))
+                {
+                    bytes[count] = SurrogateEscapeByte(input[count]);
+                    count++;
+                }
+                output.Advance(count);
+                return count;
+            }
+
+            int length = checked(3 * input.Length);
+            var destination = output.GetSpan(length);
+            for (int i = 0; i < input.Length; i++)
+                WriteUtf8Surrogate(destination[(3 * i)..], input[i]);
+            output.Advance(length);
+            return input.Length;
         }
 
         static (object, long) DecodeSurrogatePass(ReadOnlySpan<byte> bytes, int start, UnicodeDecodeError error)

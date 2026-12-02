@@ -1,0 +1,54 @@
+utf-16 factory True
+initial 2
+first-error utf-16 0 1 surrogates not allowed 2
+after-error True 0
+restore True 0
+later-error True 0 1 0
+empty True 0
+set-one 2 True 0
+set-zero 0 2 0
+utf-16-le factory True
+initial 0
+first-error utf-16-le 0 1 surrogates not allowed 0
+after-error True 0
+restore True 0
+later-error True 0 1 0
+empty True 0
+set-one 0 True 0
+set-zero 0 2 0
+utf-16-be factory True
+initial 0
+first-error utf-16-be 0 1 surrogates not allowed 0
+after-error True 0
+restore True 0
+later-error True 0 1 0
+empty True 0
+set-one 0 True 0
+set-zero 0 2 0
+utf-32 factory True
+initial 2
+first-error utf-32 0 1 surrogates not allowed 2
+after-error True 0
+restore True 0
+later-error True 0 1 0
+empty True 0
+set-one 2 True 0
+set-zero 0 4 0
+utf-32-le factory True
+initial 0
+first-error utf-32-le 0 1 surrogates not allowed 0
+after-error True 0
+restore True 0
+later-error True 0 1 0
+empty True 0
+set-one 0 True 0
+set-zero 0 4 0
+utf-32-be factory True
+initial 0
+first-error utf-32-be 0 1 surrogates not allowed 0
+after-error True 0
+restore True 0
+later-error True 0 1 0
+empty True 0
+set-one 0 True 0
+set-zero 0 4 0

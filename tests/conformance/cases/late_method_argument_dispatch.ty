@@ -1,0 +1,26 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+class Sink:
+    def encode(self, value: str, errors: bool = False) -> str:
+        print("sink", ord(value), errors)
+        return "ok"
+
+
+def call_statement(target: Any):
+    target.encode(chr(65), False)
+    target.encode(chr(66), True)
+    target.encode(chr(68), errors=True)
+
+
+def call_value(target: Any):
+    return target.encode(chr(67), True)
+
+
+sink: Any = Sink()
+call_statement(sink)
+print("value", call_value(sink))
+text: str = "abc"
+print("typed", text.encode("utf-8", "strict").hex())

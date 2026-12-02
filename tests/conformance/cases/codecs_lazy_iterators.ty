@@ -1,0 +1,44 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def chunks():
+    print("source-start")
+    yield b"\xe2"
+    yield b""
+    yield b"\x82\xac"
+    yield b"Z"
+
+
+lazy = codecs.iterdecode(chunks(), "utf-8")
+print("created")
+print("first", next(lazy))
+print("rest", list(lazy))
+print("decode-sig", list(codecs.iterdecode([b"\xef", b"", b"\xbb\xbf\xf0\x9f", b"\x98\x80Z"], "utf-8-sig")))
+print("decode-empty", list(codecs.iterdecode([], "utf-8")))
+print("encode-empty", list(codecs.iterencode([], "utf-8")))
+print("utf16-empty-bom", list(codecs.iterencode([], "utf-16")) == [codecs.BOM_UTF16])
+encoded = list(codecs.iterencode(["", "A", "😀Z"], "utf-16"))
+print("utf16-chunks", len(encoded), encoded[0] == codecs.BOM_UTF16,
+      b"".join(encoded) == "A😀Z".encode("utf-16"))
+print("sig-encode", [part.hex() for part in codecs.iterencode(["", "A", ""], "utf-8-sig")])
+
+missing = codecs.iterdecode([b"A"], "iterator-missing-codec")
+print("missing-created")
+try:
+    next(missing)
+except LookupError:
+    print("missing-on-next")
+try:
+    list(codecs.iterdecode([b"\xe2"], "utf-8"))
+except UnicodeDecodeError as error:
+    print("final-error", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+
+invalid_kw = codecs.iterencode(["A"], "utf-8", extra_keyword=True)
+print("keyword-created")
+try:
+    next(invalid_kw)
+except TypeError:
+    print("keyword-on-next")

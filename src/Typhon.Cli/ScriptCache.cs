@@ -25,7 +25,7 @@ internal static class BuildStamp
 
 /// <summary>
 /// Compiled scripts for `typhon run`, like CPython's __pycache__ but in the user's cache directory. Each script has one
-/// slot (keyed by its path and the type mode). The slot records the hash of every source file the compilation read and
+/// slot per path, type mode and configured Python source root. The slot records the hash of every source file the compilation read and
 /// every module path it probed that did not exist, plus the compiler build; if any of that differs, the script is
 /// compiled again and the slot overwritten, so stale versions never pile up. Slots unused for 30 days are removed.
 /// Disable with TYPHON_CACHE=0 or --no-cache; move it with TYPHON_CACHE_DIR.
@@ -51,18 +51,19 @@ internal static class ScriptCache
         }
     }
 
-    static string SlotDir(string entryPath, string mode)
+    static string SlotDir(string entryPath, string mode, string? pyLibRoot)
     {
         string key = (OperatingSystem.IsWindows() ? entryPath.ToLowerInvariant() : entryPath) + "|" + mode;
+        if (pyLibRoot != null) key += "\0" + pyLibRoot;
         return Path.Combine(Root, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..24].ToLowerInvariant());
     }
 
     /// <summary>The cached build of this script, if it is still exactly what compiling it now would produce.</summary>
-    public static Entry? TryLoad(string entryPath, string mode)
+    public static Entry? TryLoad(string entryPath, string mode, string? pyLibRoot)
     {
         try
         {
-            string dir = SlotDir(entryPath, mode);
+            string dir = SlotDir(entryPath, mode, pyLibRoot);
             string manifest = Path.Combine(dir, "manifest.txt");
             if (!File.Exists(manifest)) return null;
             var lines = File.ReadAllLines(manifest);
@@ -110,10 +111,10 @@ internal static class ScriptCache
     }
 
     /// <summary>Stores a successful build, replacing whatever this script's slot held before. Best effort: errors are ignored.</summary>
-    public static void Store(string entryPath, string mode, byte[] pe, byte[]? pdb, IEnumerable<SourceProbe> probes, IEnumerable<string> messages,
+    public static void Store(string entryPath, string mode, string? pyLibRoot, byte[] pe, byte[]? pdb, IEnumerable<SourceProbe> probes, IEnumerable<string> messages,
                              IEnumerable<string> frameworks, IEnumerable<string>? packageAssemblies = null)
     {
-        string dir = SlotDir(entryPath, mode);
+        string dir = SlotDir(entryPath, mode, pyLibRoot);
         string tmp = dir + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         try
         {

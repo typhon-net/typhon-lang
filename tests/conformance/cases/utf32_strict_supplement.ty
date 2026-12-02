@@ -1,0 +1,81 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import sys
+
+
+for alias in ("UTF 32", "U32", "utf@@32", "UTF--32 LE", "csutf32le", "utf_32_be", "csUTF32BE"):
+    info = codecs.lookup(alias)
+    print(alias, info.name, info is codecs.lookup(alias))
+print(codecs.lookup("UTF 32") is codecs.lookup("utf-32"), codecs.lookup("U32") is codecs.lookup("utf-32"))
+try:
+    codecs.lookup("utf..32")
+except LookupError as error:
+    print(str(error))
+
+native = "utf-32-le" if sys.byteorder == "little" else "utf-32-be"
+native_a = codecs.encode("A", native)
+print("without BOM", codecs.decode(native_a, "utf-32"), codecs.getincrementaldecoder("utf-32")().getstate())
+
+for encoding, marker, payload in (
+    ("utf-32-le", "fffe0000", "4100000000f60100"),
+    ("utf-32-be", "0000feff", "000000410001f600"),
+):
+    bom = bytes.fromhex(marker)
+    body = bytes.fromhex(payload)
+    decoder = codecs.getincrementaldecoder("utf-32")()
+    print(encoding, ascii(decoder.decode(bom[:3])), decoder.getstate())
+    copy = codecs.getincrementaldecoder("utf-32")()
+    copy.setstate(decoder.getstate())
+    print(ascii(copy.decode(bom[3:] + body[:2])), copy.getstate()[0].hex(), copy.getstate()[1] == (0 if encoding == native else 1))
+    print(ascii(copy.decode(body[2:], True)), copy.getstate()[0], copy.getstate()[1] == (0 if encoding == native else 1))
+    copy.reset()
+    print(copy.getstate(), ascii(codecs.decode(bom + body, encoding)), ascii(codecs.decode(bom + body, "utf-32")))
+
+for encoding in ("utf-32-le", "utf-32-be"):
+    decoder = codecs.getincrementaldecoder(encoding)()
+    decoder.setstate((b"", 99))
+    print("fixed", encoding, decoder.getstate())
+
+
+def failure(label: str, data: bytes, encoding: str, incremental: bool):
+    try:
+        if incremental:
+            value = codecs.getincrementaldecoder(encoding)().decode(data, True)
+        else:
+            value = data.decode(encoding)
+        print(label, ascii(value))
+    except UnicodeDecodeError as error:
+        print(label, error.encoding, error.object.hex(), error.start, error.end, error.reason, error.args[1] is error.object)
+
+
+for label, payload, encoding in (
+    ("over-be", "0000feff0000004100110000ff", "utf-32"),
+    ("surrogate-le", "fffe00004100000000d800005a000000", "utf-32"),
+    ("trailing-le", "fffe000041000000ff", "utf-32"),
+    ("opposite", "0000feff00000041", "utf-32-le"),
+    ("upper-bound", "ffff1000", "utf-32-le"),
+):
+    data = bytes.fromhex(payload)
+    failure(label, data, encoding, False)
+    failure(label, data, encoding, True)
+
+try:
+    codecs.getincrementaldecoder("utf-32")().decode(native_a, True)
+except UnicodeDecodeError as error:
+    print("no BOM", error.encoding, error.object == native_a, error.start, error.end, error.reason)
+
+try:
+    codecs.getincrementaldecoder("utf-32")().decode(native_a + b"\xff", True)
+except UnicodeDecodeError as error:
+    print("no BOM plus tail", error.encoding == native, error.object == native_a + b"\xff", error.start, error.end, error.reason)
+
+decoder = codecs.getincrementaldecoder("utf-32")()
+first = bytes.fromhex("fffe00004100000000d8")
+print("retained", decoder.decode(first), decoder.getstate()[0].hex())
+saved = decoder.getstate()
+try:
+    decoder.decode(b"\x00\x00", True)
+except UnicodeDecodeError as error:
+    print("resume", error.encoding, error.object.hex(), error.start, error.end, error.reason, decoder.getstate() == saved)

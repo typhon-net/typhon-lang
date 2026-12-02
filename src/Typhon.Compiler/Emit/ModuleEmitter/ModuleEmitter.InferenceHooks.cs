@@ -255,7 +255,22 @@ namespace Typhon.Compiler.Emit
             return true;
         }
 
-        void RecordCall(InferenceTarget t, List<Arg> args)
+        InferenceTarget ReflectedConstructorTarget(CallExpr call)
+        {
+            var target = CallTarget(call, out bool constructor);
+            if (constructor && target != null) return target;
+
+            // Inherited constructors can live behind a qualified source base.
+            // Find the initializer using the same class resolution as constructor emission.
+            if (DottedName(call.Func) is not string name ||
+                !TryResolveType(name, 0, out _, out var definition) || definition == null ||
+                definition.Body.OfType<FunctionDef>().Any(function => function.Name == "__init__") ||
+                NearestInitAncestor(definition) is not ClassDef inherited)
+                return null;
+            return TargetOf(_p.DeclaringModule(inherited) ?? _m, inherited, "__init__");
+        }
+
+        void RecordCall(InferenceTarget t, List<Arg> args, bool requiresFallback = false)
         {
             if (Obs == null || t == null || !t.InferParams) return;
             Obs.Calls.Add(new Observations.Call
@@ -263,7 +278,7 @@ namespace Typhon.Compiler.Emit
                 Callee = t.Key,
                 Types = ArgTypes(t, args),
                 Context = _ctxFallbackKey,
-                RequiresFallback = RequiresDefaultFallback(t, args),
+                RequiresFallback = requiresFallback || RequiresDefaultFallback(t, args),
             });
         }
 

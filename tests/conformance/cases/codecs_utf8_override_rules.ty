@@ -1,0 +1,26 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for encoding in ("utf-8", "utf-8-sig"):
+    for policy in ("strict", "ignore", "replace", "backslashreplace", "surrogateescape", "surrogatepass"):
+        calls = []
+
+        def marker(error):
+            if len(calls) >= 8:
+                raise RuntimeError("The audit callback exceeded eight calls")
+            calls.append((error.start, error.end))
+            return ("<X>", error.end)
+
+        original = codecs.lookup_error(policy)
+        try:
+            codecs.register_error(policy, marker)
+            decoder = codecs.getincrementaldecoder(encoding)(policy)
+            try:
+                result = ("value", decoder.decode(b"A\xff\xe2", False), decoder.getstate())
+            except UnicodeDecodeError as error:
+                result = ("error", error.start, error.end, error.reason)
+        finally:
+            codecs.register_error(policy, original)
+        print(encoding, policy, ascii((result, calls)))

@@ -1,0 +1,56 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import io
+
+class Reader(codecs.StreamReader):
+    def decode(self, data, errors="strict"):
+        return codecs.utf_8_decode(data, errors)
+
+raw = io.BytesIO("é😀XY".encode("utf-8"))
+r = Reader(raw, errors="strict")
+print("fields", r.stream is raw, r.errors, r.bytebuffer, r.charbuffer, r.linebuffer)
+print("one", r.read(1), r.read(1), r.read(1))
+print("rest", r.read(), r.read(), raw.closed)
+
+raw = io.BytesIO(b"a\xe2\x82")
+r = Reader(raw)
+print("partial", r.read(), r.bytebuffer, r.read(), r.bytebuffer, raw.tell())
+print("reset", r.reset(), r.bytebuffer, r.charbuffer, r.linebuffer, raw.tell(), raw.closed)
+
+raw = io.BytesIO("é😀Z".encode("utf-8"))
+r = Reader(raw)
+print("sizes", r.read(4, 1), r.read(1, 1), r.read(), raw.closed)
+
+raw = io.BytesIO(b"ok\nx\xff")
+r = Reader(raw)
+print("firstline", ascii(r.read(chars=4, firstline=True)), r.bytebuffer)
+try:
+    r.read()
+except UnicodeDecodeError as e:
+    print("error", e.start, e.end, e.reason)
+
+class Duck:
+    def __init__(self):
+        self.data = b"\xc3\xa9Z"
+        self.closed = False
+    def read(self, size=-1):
+        if size < 0:
+            size = len(self.data)
+        size = min(size, 1)
+        result = self.data[:size]
+        self.data = self.data[size:]
+        return result
+    def close(self):
+        self.closed = True
+        return "closed-result"
+
+raw = Duck()
+r = Reader(raw)
+print("duck", r.read(1), r.read(), r.stream is raw, raw.closed)
+print("close", r.close(), raw.closed)
+raw = Duck()
+with Reader(raw) as r:
+    print("context", r.stream is raw, r.read(1), raw.closed)
+print("context-close", raw.closed)

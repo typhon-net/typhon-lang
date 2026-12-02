@@ -1,0 +1,14 @@
+callback utf-8 41ffe2 1 2 invalid start byte
+part A<X> (b'\xe2', 0)
+finish €Z (b'', 0)
+callback utf-8 e2 0 1 unexpected end of data
+final-partial <X> (b'', 0)
+partial-surrogate  (b'\xed\xa0', 0)
+callback utf-8 eda080 0 1 invalid continuation byte
+callback utf-8 eda080 1 2 invalid start byte
+callback utf-8 eda080 2 3 invalid start byte
+surrogate-final <X><X><X> (b'', 0)
+unknown-valid A (b'\xe2', 0)
+unknown-invalid unknown error handler name 'utf8-stream-missing' (b'\xe2', 0)
+mutated-object A<M> (b'\xff', 0)
+override A�Z (b'', 0)

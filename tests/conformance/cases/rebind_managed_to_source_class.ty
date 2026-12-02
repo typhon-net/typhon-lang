@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+
+
+class Duck(object):
+    def read(self):
+        return b"duck"
+
+
+class Derived(io.BytesIO):
+    pass
+
+
+stream = io.BytesIO(b"first")
+print(stream.read())
+stream = Duck()
+print(stream.read())
+
+
+def read_local(use_duck):
+    value = io.BytesIO(b"local")
+    if use_duck:
+        value = Duck()
+    return value.read()
+
+
+print(read_local(False), read_local(True))
+compatible = io.BytesIO()
+compatible = Derived(b"derived")
+print(compatible.read())
+annotated: io.BytesIO = io.BytesIO()
+annotated = Derived(b"annotated")
+print(annotated.read())

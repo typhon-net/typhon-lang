@@ -19,7 +19,7 @@ namespace Typhon.Cli;
 internal static class CompileServer
 {
     const int Magic = 0x54595048; // "TYPH"
-    const int ProtocolVersion = 4;
+    const int ProtocolVersion = 5;
     const byte KindCompile = 1, KindPing = 2, KindStop = 3;
 
     public static bool Enabled => Environment.GetEnvironmentVariable("TYPHON_SERVER") != "0";
@@ -42,7 +42,7 @@ internal static class CompileServer
     }
 
     /// <summary>Compiles through a running server; null if there is none (or it failed), then the caller compiles itself.</summary>
-    public static Reply? TryCompile(string entryPath, int mode, int connectTimeoutMs = 50)
+    public static Reply? TryCompile(string entryPath, int mode, string? pyLibRoot, int connectTimeoutMs = 50)
     {
         try
         {
@@ -52,6 +52,8 @@ internal static class CompileServer
             using var r = new BinaryReader(pipe, Encoding.UTF8, leaveOpen: true);
             w.Write(Magic); w.Write(ProtocolVersion); w.Write(KindCompile);
             w.Write(entryPath); w.Write(mode);
+            w.Write(pyLibRoot != null);
+            if (pyLibRoot != null) w.Write(pyLibRoot);
             w.Flush();
             if (r.ReadByte() != 0) return null;
             var reply = new Reply { Success = r.ReadBoolean() };
@@ -295,9 +297,11 @@ internal static class CompileServer
             {
                 string path = r.ReadString();
                 int modeBits = r.ReadInt32();
+                string? pyLibRoot = r.ReadBoolean() ? r.ReadString() : null;
                 var sw = Stopwatch.StartNew();
                 CompileOutput output;
-                try { output = CliCompiler.Compile(path, CliCompiler.TypeModeOf(modeBits), CompileTarget.Script, refs, bigInts: CliCompiler.BigIntsOf(modeBits)); }
+                try { output = CliCompiler.Compile(path, CliCompiler.TypeModeOf(modeBits), CompileTarget.Script, refs, bigInts: CliCompiler.BigIntsOf(modeBits),
+                                                   pyLibRoot: pyLibRoot); }
                 catch (Exception) { w.Write((byte)1); w.Flush(); return; }
                 Interlocked.Increment(ref _compiles);
                 w.Write((byte)0);

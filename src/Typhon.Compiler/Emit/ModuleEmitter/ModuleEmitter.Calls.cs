@@ -564,6 +564,11 @@ namespace Typhon.Compiler.Emit
         {
             if (e == null || v == null || e == v || e == "dynamic" || e == "object" || v == TypeInference.Pending || e.Contains(TypeInference.Pending) || v.Contains(TypeInference.Pending)) return false;
             if (IsNumeric(e) && IsNumeric(v)) return !(e == "double" && IsIntegral(v));
+            // Fixed tuple slots that are all object/dynamic can hold any values of the same arity.
+            // Keep the existing mutable list instead of widening it to an invariant List<object>.
+            if (TupleElementTypes(e) is List<string> destination && TupleElementTypes(v) is List<string> incoming &&
+                destination.Count == incoming.Count && destination.All(item => item is "dynamic" or "object" or "object?"))
+                return false;
             bool container = e.StartsWith("List<") || IsDictType(e) || IsSetType(e) || e.StartsWith("(") || e.StartsWith(PyTuplePrefix);
             // (xs.append(xs[-1] + d) with a late-bound d on a list of numbers: the sum may be a float, like a variable's)
             if (v == "dynamic") return container || arithmetic && IsNumeric(e);
@@ -638,12 +643,36 @@ namespace Typhon.Compiler.Emit
                 receiverType?.StartsWith(PyTuplePrefix, StringComparison.Ordinal) == true;
         }
 
+        bool UsesPythonIteratorProtocol(CallExpr call)
+        {
+            if (_m.IsGdScript || call.Func is not NameExpr { Id: "iter" } || IsShadowed("iter") ||
+                call.Args.Count != 1 || call.Args[0] is not { Name: null, Star: false, DoubleStar: false } argument)
+                return false;
+            string type = InferType(argument.Value);
+            if (ClassKeyOfType(type, out _) is string key && ClassDefOfKey(key) is ClassDef definition)
+            {
+                var resolver = ClassDeclarationResolver(definition);
+                bool HasSlot(string name) => resolver.MethodInHierarchy(definition, name) != null ||
+                    resolver.HasRuntimeBaseMember(definition, name, instanceMethod: true);
+                return HasSlot("__iter__") && HasSlot("__next__");
+            }
+            if (DotNetMeta(type) is not string metadata || !IsNativePythonClass(metadata)) return false;
+            bool HasNativeSlot(string name) => _r.GetMembers(metadata, name).Any(method => method.IsMethod && !method.IsStatic);
+            return HasNativeSlot("__iter__") && HasNativeSlot("__next__");
+        }
+
         bool UsesRuntimeClassMro(AttributeExpr member) =>
             !_m.IsGdScript && member.Name == "mro" &&
             (IsUnknownType(InferType(member.Target)) || TypeObjectMember(member) || TryTypeExpr(member.Target, out _));
 
         string EmitCall(CallExpr c, bool targetTyped)
         {
+            if (UsesPythonIteratorProtocol(c))
+                return $"{Rt("__iter_value")}((object?){Paren(EmitValue(c.Args[0].Value))})";
+            if (c.Func is AttributeExpr fallback && UsesNativeInheritedFallback(fallback))
+                return InvokeLogicalMethod(fallback, $"(object?){Paren(EmitValue(fallback.Target))}", c.Args);
+            if (NativeInstancePositionalOnly(c) is AttributeExpr positionalOnly)
+                return InvokeLogicalMethod(positionalOnly, $"(object?){Paren(EmitValue(positionalOnly.Target))}", c.Args);
             bool runtimeCodeNamespaces = RuntimeCodeNamespaceCall(c);
             if (Obs != null && runtimeCodeNamespaces) ObserveRuntimeNamespaceArguments(c.Args);
             if (!_m.IsGdScript && ConditionalClassReference(c.Func))
@@ -718,6 +747,9 @@ namespace Typhon.Compiler.Emit
             if (!_m.IsGdScript && IsMetaclassInstance(c.Func) && TryTypeExpr(c.Func, out var metaclassTarget))
             {
                 if (IsMetaclassInstance(c.Func, "__call__")) return InvokePythonValue($"typeof({metaclassTarget})", c.Args);
+                // The Python binder can receive values outside a nominal CLR specialization.
+                if (Obs != null)
+                    RecordCall(ReflectedConstructorTarget(c), c.Args, requiresFallback: true);
                 var values = c.Args.Where(a => a.Name == null && !a.DoubleStar)
                     .Select(a => a.Star ? $".. {Rt("__iter_dyn")}((object?){Paren(EmitExpr(a.Value))})"
                         : $"(object?){Paren(EmitLooseValue(a.Value))}");
@@ -814,6 +846,8 @@ namespace Typhon.Compiler.Emit
             }
             if (LatePythonMethodCall(c) is string logicalMethod) return logicalMethod;
             if (SourceVoidValueCall(c) is string voidValue) return voidValue;
+            if (c != _statementCall && NativeVoidInstanceCall(c) is AttributeExpr nativeVoid)
+                return InvokeLogicalMethod(nativeVoid, $"(object?){Paren(EmitValue(nativeVoid.Target))}", c.Args);
             // a call that is none of those: a Typhon function or class, a .NET method or constructor, typed by its arguments
             string instanceStatic = StaticThroughInstance(c.Func, out bool descriptorBinding);
             string func = c.Func is NameExpr cfn ? EmitName(cfn) : instanceStatic ?? EmitCallee(c.Func);
@@ -843,6 +877,13 @@ namespace Typhon.Compiler.Emit
             // which parameters take functions: the .NET overloads, or a builtin's (print(f), str(f) take the function object)
             var shapes = overloads ?? (c.Func is NameExpr bfn && !IsShadowed(bfn.Id) && c.Args.Any(x => x.Value is NameExpr or AttributeExpr or LambdaExpr)
                 ? _r.GetMembers("Typhon.Runtime.Builtins", bfn.Id).Where(m => m.IsMethod && m.IsStatic).ToList() : null);
+            // A qualified source re-export can emit a static native method without a CLR receiver in the source.
+            if ((shapes == null || shapes.Count == 0) && c.Func is AttributeExpr reExport &&
+                DottedName(reExport.Target) is string sourceName && ModuleRef(sourceName) is ModuleInfo source &&
+                !UsesRuntimeProjectMember(source, reExport.Name) &&
+                RuntimeReExport(source, reExport.Name) is var export && export.Module != null &&
+                StdlibType(export.Module) is string exportMetadata)
+                shapes = _r.GetMembers(exportMetadata, export.Member).Where(member => member.IsMethod && member.IsStatic).ToList();
             if ((shapes == null || shapes.Count == 0) && c.Func is AttributeExpr extension &&
                 RuntimeExtensionMethods.Contains(extension.Name) && IsPythonContainer(InferType(extension.Target)))
                 shapes = _r.GetMembers("Typhon.Runtime.Builtins", extension.Name)
@@ -907,6 +948,21 @@ namespace Typhon.Compiler.Emit
             string receiver = implicitSuper ? ImplicitSuperObject() :
                 classType != null ? $"typeof({classType})" : $"(object?){Paren(EmitExpr(member.Target))}";
             return InvokeLogicalMethod(member, receiver, call.Args);
+        }
+
+        AttributeExpr NativeVoidInstanceCall(CallExpr call)
+        {
+            if (_m.IsGdScript || call.Func is not AttributeExpr member || member.Name is "__init__" or "__new__" ||
+                member.Target is CallExpr { Func: NameExpr { Id: "super" } } ||
+                call.Args.Any(argument => argument.Star || argument.DoubleStar) ||
+                DotNetOverloads(call, nativePythonInstanceOnly: true) is not { Count: > 0 } overloads)
+                return null;
+
+            int positional = call.Args.Count(argument => argument.Name == null);
+            var named = call.Args.Where(argument => argument.Name != null).Select(argument => argument.Name).ToList();
+            var applicable = overloads.Where(method => Applicable(method, positional, named)).ToList();
+            return applicable.Count > 0 && applicable.All(method => method.ReturnsVoid && !method.RequiresClrArguments)
+                ? member : null;
         }
 
         /// <summary>
@@ -1651,6 +1707,25 @@ namespace Typhon.Compiler.Emit
             return $"global::Typhon.Stdlib.functools.__partial_kw((object?){Paren(EmitLooseValue(c.Args[0].Value))}, [{string.Join(", ", positional)}], {KeywordArgs(c.Args)})";
         }
 
+        bool NeedsPositionalOnlyBinding(IReadOnlyList<Semantics.MemberSig> members, List<Arg> args) =>
+            members is { Count: 1 } && members[0].IsMethod && !members[0].RequiresClrArguments &&
+            (members[0].TypeParams == null || members[0].TypeParams.Count == 0) &&
+            members[0].Parameters.All(parameter => !parameter.TakesFunction) &&
+            members[0].Parameters.Any(parameter => parameter.IsPositionalOnly) &&
+            args.Any(argument => argument.DoubleStar || argument.Name != null && !members[0].Parameters.Any(parameter =>
+                !parameter.IsPositionalOnly && !parameter.IsKeywordArguments && parameter.Name == argument.Name));
+
+        AttributeExpr NativeInstancePositionalOnly(CallExpr call)
+        {
+            if (_m.IsGdScript || call.Func is not AttributeExpr member ||
+                DotNetStaticMeta(member.Target) != null ||
+                member.Target is CallExpr { Func: NameExpr { Id: "super" } } ||
+                !call.Args.Any(argument => argument.Name != null || argument.DoubleStar)) return null;
+            var members = DotNetOverloads(call);
+            return members is { Count: 1 } && !members[0].IsStatic &&
+                NeedsPositionalOnlyBinding(members, call.Args) ? member : null;
+        }
+
         string NativeBoundCall(CallExpr call)
         {
             if (StdlibModuleOf(call, out string name) is not string owner) return null;
@@ -1663,8 +1738,20 @@ namespace Typhon.Compiler.Emit
             // A direct CLR call does not enforce Python's keyword-only parameter attributes.
             bool keywordOnly = members.Count > 0 && members.All(member =>
                 member.Parameters.Take(positionalPrefix).Any(parameter => parameter.IsKeywordOnly));
-            if (!packed && !keywordOnly && spread < 0) return null;
-            if (!value && !packed && !keywordOnly)
+            // CLR named calls also ignore positional-only metadata. Use the same
+            // Python binder when a name cannot bind to a non-positional-only slot.
+            bool positionalOnly = NeedsPositionalOnlyBinding(members, call.Args);
+            // An annotated **kwargs slot is not a CLR named argument. Route extra
+            // named keywords through the existing Python binder for unambiguous,
+            // non-generic native methods that do not require delegate conversion.
+            bool keywordRest = members.Count == 1 && members[0].IsMethod && !members[0].RequiresClrArguments &&
+                (members[0].TypeParams == null || members[0].TypeParams.Count == 0) &&
+                members[0].Parameters.LastOrDefault()?.IsKeywordArguments == true &&
+                members[0].Parameters.Take(members[0].Parameters.Count - 1).All(parameter => !parameter.TakesFunction) &&
+                call.Args.Any(argument => argument.Name != null && !members[0].Parameters
+                    .Take(members[0].Parameters.Count - 1).Any(parameter => parameter.Name == argument.Name));
+            if (!packed && !keywordOnly && !keywordRest && !positionalOnly && spread < 0) return null;
+            if (!value && !packed && !keywordOnly && !keywordRest && !positionalOnly)
             {
                 if (members.All(member => member.TypeParams?.Count > 0)) return null;
                 // The direct CLR call has room for one compatible params array, with no other params items.
@@ -1694,7 +1781,7 @@ namespace Typhon.Compiler.Emit
                 return keywords ? $"{Rt("__invoke_kw")}({callee}, {args}, {KeywordArgs(call.Args)})" : $"{Rt("__invoke")}({callee}, {args})";
             }
             string invocation = keywords ? $"{bound}.__call_kw__({args}, {KeywordArgs(call.Args)})" : $"{bound}.__call__({args})";
-            string type = (packed || keywordOnly) && call != _statementCall ? InferType(call) : null;
+            string type = (packed || keywordOnly || keywordRest || positionalOnly) && call != _statementCall ? InferType(call) : null;
             return !IsUnknownType(type) && type is not ("void" or "object?") ? $"(({type}){invocation})" : invocation;
         }
 
@@ -2016,9 +2103,7 @@ namespace Typhon.Compiler.Emit
             // object, a .NET object) keeps its own method
             if (IsLateRuntimeMethodCall(c, out var dm))
             {
-                var methods = _r.GetMembers("Typhon.Runtime.Builtins", dm.Name)
-                    .Where(method => method.IsMethod && method.IsStatic);
-                if (!methods.Any(method => RuntimeExtensionAccepts(method, c.Args)))
+                if (!HasCompatibleRuntimeExtension(dm.Name, c.Args))
                     return InvokeLogicalMethod(dm, $"(object?){Paren(EmitExpr(dm.Target))}", c.Args);
                 string r = NewTmp("r");
                 string rest = EmitArgs(c.Args, dynamicCall: true);
@@ -2039,6 +2124,10 @@ namespace Typhon.Compiler.Emit
             }
             return null;
         }
+
+        bool HasCompatibleRuntimeExtension(string name, List<Arg> args) =>
+            _r.GetMembers("Typhon.Runtime.Builtins", name)
+                .Any(method => method.IsMethod && method.IsStatic && RuntimeExtensionAccepts(method, args));
 
         bool RuntimeExtensionAccepts(Semantics.MemberSig method, List<Arg> args)
         {

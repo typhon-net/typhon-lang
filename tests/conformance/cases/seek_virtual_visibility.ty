@@ -1,0 +1,23 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from io import SEEK_SET
+
+
+class SeekBase:
+    def seek(self, pos, whence=0) -> int:
+        return pos + whence
+
+
+class File(SeekBase):
+    def seek(self, pos, whence=SEEK_SET) -> int:
+        return pos + whence + 1
+
+
+def invoke(stream: SeekBase, pos: int) -> int:
+    return stream.seek(pos)
+
+
+probe = File()
+print(invoke(SeekBase(), 5), invoke(probe, 5))
+print(probe.seek(5, 2))

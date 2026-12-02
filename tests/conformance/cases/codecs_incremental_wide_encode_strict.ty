@@ -1,0 +1,48 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import sys
+
+for name in ("utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be"):
+    factory = codecs.getincrementalencoder(name)
+    print(name, "factory", factory is codecs.lookup(name).incrementalencoder)
+    encoder = factory(errors="strict")
+    print("initial", encoder.getstate())
+    try:
+        encoder.encode(chr(0xd800), False)
+    except UnicodeEncodeError as error:
+        print("first-error", error.encoding, error.start, error.end, error.reason, encoder.getstate())
+    first = encoder.encode("A", False)
+    if name == "utf-16":
+        expected = codecs.BOM_UTF16 + "A".encode("utf-16-" + ("le" if sys.byteorder == "little" else "be"))
+    elif name == "utf-32":
+        expected = codecs.BOM_UTF32 + "A".encode("utf-32-" + ("le" if sys.byteorder == "little" else "be"))
+    else:
+        expected = "A".encode(name)
+    print("after-error", first == expected, encoder.getstate())
+    saved = encoder.getstate()
+    copy = factory()
+    copy.setstate(saved)
+    print("restore", copy.encode("😀", True) == encoder.encode("😀", True), copy.getstate())
+    try:
+        encoder.encode(chr(0xdc80), True)
+    except UnicodeEncodeError as error:
+        if name == "utf-16" or name == "utf-32":
+            canonical = name + ("-le" if sys.byteorder == "little" else "-be")
+        else:
+            canonical = name
+        print("later-error", error.encoding == canonical, error.start, error.end, encoder.getstate())
+    encoder.reset()
+    empty = encoder.encode("", True)
+    if name == "utf-16":
+        expected_empty = codecs.BOM_UTF16
+    elif name == "utf-32":
+        expected_empty = codecs.BOM_UTF32
+    else:
+        expected_empty = b""
+    print("empty", empty == expected_empty, encoder.getstate())
+    encoder.setstate(1)
+    print("set-one", encoder.getstate(), encoder.encode("A", True) == expected, encoder.getstate())
+    encoder.setstate(0)
+    print("set-zero", encoder.getstate(), len(encoder.encode("A", True)), encoder.getstate())

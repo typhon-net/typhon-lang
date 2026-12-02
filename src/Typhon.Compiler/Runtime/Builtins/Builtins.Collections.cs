@@ -319,6 +319,23 @@ namespace Typhon.Runtime
         public static PyIterator<string> iter(string s) => new PyIterator<string>(new StrChars(s).GetEnumerator());
         public static PyIterator<object?> iter(IEnumerable xs) => new PyIterator<object?>(__iter_dyn(xs).GetEnumerator());
         public static PyIterator<object?> iter(object? xs) => new PyIterator<object?>(__iter_dyn(xs).GetEnumerator());
+
+        public static dynamic __iter_value(object? value)
+        {
+            var (owner, method) = LookupSourceSpecialMethod(value, "__iter__");
+            if (owner == null)
+            {
+                if (value == null || ReadableInstanceMethod(value.GetType(), "__iter__") == null)
+                    return iter(value);
+                method = new PyBoundMethod(value, "__iter__", includeNonPublic: true);
+            }
+            object? iterator = __invoke(method, []);
+            if (iterator is IPyGenerator || iterator != null &&
+                (HasSourceMember(iterator.GetType(), "__next__") || ReadableInstanceMethod(iterator.GetType(), "__next__") != null))
+                return iterator;
+            return iter(IteratorItems(iterator));
+        }
+
         /// <summary>iter(f, sentinel): f() called until it returns the sentinel (iter(read_char, "") reads to the end).</summary>
         public static PyIterator<T> iter<T>(Func<T> f, T sentinel) => new PyIterator<T>(CallUntil(f, sentinel).GetEnumerator());
         public static PyIterator<object?> iter(object f, object? sentinel) => new PyIterator<object?>(CallUntil(() => (object?)__invoke(f, Array.Empty<object?>()), sentinel).GetEnumerator());
@@ -354,11 +371,11 @@ namespace Typhon.Runtime
         public static List<dynamic> __concat_any(IEnumerable a, IEnumerable b) => a.Cast<object?>().Concat(b.Cast<object?>()).ToList()!;
 
         public static PyBytes bytes() => PyBytes.Empty;
-        public static PyBytes bytes(long source) => source < 0 ? throw new ArgumentException("negative count") : new PyBytes(new byte[source]);
+        public static PyBytes bytes(long source) => new PyBytes(ByteOps.Allocate(source));
         public static PyBytes bytes(string source, string encoding, string errors = "strict") => source.encode(encoding, errors);
         public static PyBytes bytes(object? source) => source is PyBytes b ? b : new PyBytes(ByteOps.From(source));
         public static PyByteArray bytearray() => new PyByteArray();
-        public static PyByteArray bytearray(long source) => source < 0 ? throw new ArgumentException("negative count") : new PyByteArray(new byte[source]);
+        public static PyByteArray bytearray(long source) => new PyByteArray(ByteOps.Allocate(source));
         public static PyByteArray bytearray(string source, string encoding, string errors = "strict") => new PyByteArray(source.encode(encoding, errors).Data);
         public static PyByteArray bytearray(object? source) => new PyByteArray(ByteOps.From(source));
         public static PyBytes encode(this string s, string encoding = "utf-8", string errors = "strict")

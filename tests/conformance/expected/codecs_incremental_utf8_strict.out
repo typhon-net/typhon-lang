@@ -1,0 +1,24 @@
+utf-8 True
+initial (b'', 0)
+one A (b'\xe2', 0)
+restored €Z (b'', 0)
+invalid utf-8 e258 0 1 invalid continuation byte (b'\xe2', 0)
+after-error € (b'', 0)
+after-final !
+reset (b'', 0)
+truncated utf-8 f09f 0 2 unexpected end of data (b'', 0)
+utf-8-sig True
+initial (b'', 1)
+one A (b'\xe2', 0)
+restored €Z (b'', 0)
+invalid utf-8 e258 0 1 invalid continuation byte (b'\xe2', 0)
+after-error € (b'', 0)
+after-final !
+reset (b'', 1)
+truncated utf-8 f09f 0 2 unexpected end of data (b'', 0)
+sig-one  (b'\xef', 1)
+sig-two  (b'\xef\xbb', 1)
+sig-three A (b'', 0)
+partial  (b'\xef\xbb', 1)
+sig-error utf-8 e2 0 1 unexpected end of data (b'\xef\xbb', 0)
+sig-reset B (b'', 0)

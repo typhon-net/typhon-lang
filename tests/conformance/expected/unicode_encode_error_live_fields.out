@@ -1,0 +1,3 @@
+'ascii' codec can't encode character '\xe9' in position 2: original
+'changed' codec can't encode character '\x42' in position 2: new reason ascii original
+TypeError UnicodeError 'object' attribute must be a string

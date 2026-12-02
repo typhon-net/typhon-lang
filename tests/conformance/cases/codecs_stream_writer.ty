@@ -1,0 +1,36 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+class Sink:
+    def __init__(self):
+        self.events = []
+        self.closed = False
+    def write(self, data):
+        self.events.append(("write", data))
+        return 17
+    def seek(self, offset, whence=0):
+        self.events.append(("seek", offset, whence))
+        return 23
+    def close(self):
+        self.events.append(("close",))
+        self.closed = True
+    def marker(self):
+        return "forwarded"
+
+class Writer(codecs.StreamWriter):
+    def encode(self, text, errors="strict"):
+        return codecs.utf_8_encode(text, errors)
+    def reset(self):
+        self.stream.events.append(("reset",))
+
+s = Sink()
+w = Writer(s, errors="replace")
+print("fields", w.stream is s, w.errors, w.marker(), w.closed)
+print("write", w.write("é"), w.writelines(["A", "B"]), s.events)
+print("seek", w.seek(2), w.seek(0, 1), w.seek(0), s.events)
+print("reset", w.reset(), s.closed, s.events)
+with w as entered:
+    print("enter", entered is w, s.closed)
+print("exit", s.closed, s.events)

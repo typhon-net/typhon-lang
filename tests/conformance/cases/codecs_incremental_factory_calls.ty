@@ -1,0 +1,16 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for name in ("utf-8", "utf-8-sig"):
+    factory = codecs.getincrementaldecoder(name)
+    print(name, factory is codecs.lookup(name).incrementaldecoder)
+    for decoder in (factory(), factory("strict"), factory(errors="strict")):
+        print(decoder.errors, decoder.decode(b"A\xe2"), decoder.getstate())
+        state = decoder.getstate()
+        other = factory()
+        other.setstate(state)
+        print(other.decode(b"\x82\xac", True), other.getstate())
+    direct = codecs.lookup(name).incrementaldecoder(errors="strict")
+    print("descriptor", direct.decode(b"Z", True), direct.getstate())

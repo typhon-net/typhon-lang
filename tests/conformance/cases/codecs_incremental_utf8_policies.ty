@@ -1,0 +1,30 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for name in ("utf-8", "utf-8-sig"):
+    for policy in ("strict", "ignore", "replace", "backslashreplace", "surrogateescape", "surrogatepass"):
+        d = codecs.getincrementaldecoder(name)(policy)
+        print(name, policy, "begin", d.getstate())
+        print("part", d.decode(b"\xed\xa0").encode("ascii", "backslashreplace").hex(), d.getstate())
+        try:
+            print("end", d.decode(b"\x80Z", True).encode("ascii", "backslashreplace").hex(), d.getstate())
+        except UnicodeDecodeError as error:
+            print("error", error.object.hex(), error.start, error.end, error.reason, d.getstate())
+        d.reset()
+        try:
+            print("final", d.decode(b"\xed\xa0", True).encode("ascii", "backslashreplace").hex(), d.getstate())
+        except UnicodeDecodeError as error:
+            print("final-error", error.object.hex(), error.start, error.end, error.reason, d.getstate())
+        d.reset()
+        try:
+            print("bad-tail", d.decode(b"\xff\xe2", False).encode("ascii", "backslashreplace").hex(), d.getstate())
+            print("tail-end", d.decode(b"\x82\xac", True).encode("ascii", "backslashreplace").hex(), d.getstate())
+        except UnicodeDecodeError as error:
+            print("tail-error", error.object.hex(), error.start, error.end, error.reason, d.getstate())
+
+sig = codecs.getincrementaldecoder("utf-8-sig")("surrogatepass")
+print("sig-bom", sig.decode(b"\xef\xbb"), sig.getstate())
+print("sig-triple", sig.decode(b"\xbf\xed\xa0"), sig.getstate())
+print("sig-surrogate", sig.decode(b"\x80", True).encode("ascii", "backslashreplace").hex(), sig.getstate())

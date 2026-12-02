@@ -1,0 +1,7 @@
+bytearray(b'cdefgh') True
+bytearray(b'cegh')
+bytearray(b'ceg')
+bytearray(b'ceg')
+slice step cannot be zero bytearray(b'ceg')
+bytearray(b'')
+bytearray(b'acde')

@@ -1,0 +1,9 @@
+3 b'.abc..' 3
+rejected 3
+rejected 3
+rejected 3
+0 3
+3 b'def-'
+0 b'def-' 6
+closed True
+write-only True

@@ -68,6 +68,8 @@ namespace Typhon.Stdlib
         /// <summary>io.IOBase: close/closed, flush, the capability queries, and with-statement support (IDisposable).</summary>
         internal class IOBase : IDisposable
         {
+            public static Type register(object? subclass) => _abc._abc_register(typeof(IOBase), subclass);
+
             bool _closed;
             public IOBase() { }
             public void __init__() { } // The inherited Python object initializer accepts no extra arguments.
@@ -106,6 +108,8 @@ namespace Typhon.Stdlib
         /// <summary>io.RawIOBase: unbuffered bytes; read() and readall() are built on readinto().</summary>
         internal class RawIOBase : IOBase, IEnumerable<PyBytes>
         {
+            public new static Type register(object? subclass) => _abc._abc_register(typeof(RawIOBase), subclass);
+
             public virtual PyBytes read(long size = -1)
             {
                 if (size < 0) return readall();
@@ -147,6 +151,8 @@ namespace Typhon.Stdlib
         /// <summary>io.BufferedIOBase: buffered bytes (read, read1, readinto, write, detach).</summary>
         internal class BufferedIOBase : IOBase, IEnumerable<PyBytes>
         {
+            public new static Type register(object? subclass) => _abc._abc_register(typeof(BufferedIOBase), subclass);
+
             public virtual PyBytes read(long size = -1) => throw Unsupported("read");
             public virtual PyBytes read1(long size = -1) => read(size);
             public virtual long write(PyBytes b) => throw Unsupported("write");
@@ -170,6 +176,8 @@ namespace Typhon.Stdlib
         /// <summary>io.TextIOBase: text (read, readline, write, iteration by lines).</summary>
         internal class TextIOBase : IOBase, IEnumerable<string>
         {
+            public new static Type register(object? subclass) => _abc._abc_register(typeof(TextIOBase), subclass);
+
             public virtual string read(long size = -1) => throw Unsupported("read");
             public virtual string readline(long size = -1) => throw Unsupported("readline");
             public virtual long write(string s) => throw Unsupported("write");

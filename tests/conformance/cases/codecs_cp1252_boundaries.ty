@@ -1,0 +1,53 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+from typing import Callable
+
+for name in ("cp1252", "windows-1252", "WINDOWS_1252", "1252"):
+    print("alias", name, codecs.lookup(name).name, codecs.decode(b"\x80", name).encode("utf-8").hex())
+
+for data in (b"A\x81Z", b"A\x8dZ", b"A\x8fZ", b"A\x90Z", b"A\x9dZ"):
+    try:
+        data.decode("cp1252")
+    except UnicodeDecodeError as error:
+        print("decode-error", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+
+for text in ("A\u0081Z", "A😀\u0081\u301cZ"):
+    try:
+        text.encode("cp1252")
+    except UnicodeEncodeError as error:
+        print("encode-error", error.encoding, error.start, error.end, error.reason)
+
+for policy in ("ignore", "replace", "backslashreplace", "surrogateescape"):
+    text = b"A\x81\x8dZ".decode("cp1252", policy)
+    print("decode", policy, text.encode("ascii", "backslashreplace").hex())
+    print("encode", policy, text.encode("cp1252", policy).hex())
+
+
+def marker(error: UnicodeEncodeError) -> tuple[bytes, int]:
+    return (b"\x81", error.end)
+
+
+handler: Callable[[UnicodeEncodeError], tuple[bytes, int]] = marker
+codecs.register_error("cp1252-draft-marker", handler)
+print("callback", "A😀Z".encode("cp1252", "cp1252-draft-marker").hex())
+print("unknown-valid", "A€".encode("cp1252", "cp1252-draft-missing").hex())
+try:
+    "A😀".encode("cp1252", "cp1252-draft-missing")
+except LookupError as error:
+    print("unknown-error", str(error))
+
+fingerprint = 0
+count = 0
+holes = ""
+for number in range(256):
+    sample = bytes([number])
+    try:
+        decoded = sample.decode("cp1252", "strict")
+        canonical = decoded.encode("cp1252", "strict")
+        fingerprint = (fingerprint * 65599 + number * 1114112 + ord(decoded) * 256 + canonical[0]) % 2147483647
+        count += 1
+    except UnicodeDecodeError:
+        holes += sample.hex()
+print("mapping-fingerprint", count, holes, fingerprint)

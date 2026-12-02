@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+# typhon: int=bigint
+
+count: int = 3
+print(bytes(count).hex(), bytearray(count).hex())
+print(len(bytes(0)), len(bytearray(0)))
+print(bytes(len(b"AB")).hex(), bytearray(len(b"AB")).hex())
+
+negative = -(1 << 32)
+too_large = 1 << 80
+for constructor in (bytes, bytearray):
+    try:
+        constructor(negative)
+    except ValueError:
+        print("negative count")
+    else:
+        raise AssertionError("negative count was accepted")
+
+    try:
+        constructor(too_large)
+    except OverflowError:
+        print("count overflow")
+    else:
+        raise AssertionError("oversized count was accepted")

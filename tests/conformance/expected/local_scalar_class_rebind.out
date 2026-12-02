@@ -1,0 +1,8 @@
+before text
+after rt rt True
+before binary
+after rb rb True
+before text
+except True
+same-before True
+same-after wt

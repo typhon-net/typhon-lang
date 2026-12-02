@@ -20,7 +20,9 @@ namespace Typhon.Runtime
     using System.Linq;
     using System.Numerics;
     using System.Runtime.CompilerServices;
+    using System.Runtime.InteropServices;
     using System.Text;
+    using System.Text.Unicode;
 
     /// <summary>Shared byte-sequence operations of bytes and bytearray.</summary>
     internal static class ByteOps
@@ -52,6 +54,15 @@ namespace Typhon.Runtime
             return IsBuffer(value) ? From(value) : throw new InvalidCastException("object supporting the buffer API required");
         }
 
+        internal static byte[] Allocate(long count) => new byte[CheckedCount(count)];
+
+        internal static int CheckedCount(long count)
+        {
+            if (count < 0) throw new ArgumentException("negative count");
+            if (count > Array.MaxLength) throw new OverflowException("byte sequence is too large");
+            return (int)count;
+        }
+
         public static byte[] From(object? o) => o switch
         {
             null => Array.Empty<byte>(),
@@ -61,7 +72,9 @@ namespace Typhon.Runtime
             global::memoryview view => view.ToArray(),
             Typhon.Stdlib._pickle.PickleBuffer buffer => buffer.View.ToArray(),
             string => throw new InvalidCastException("string argument without an encoding"),
-            long or int or BigInteger => new byte[(int)Convert.ToInt64(o, CultureInfo.InvariantCulture)],
+            long count => Allocate(count),
+            int count => Allocate(count),
+            BigInteger count => Allocate(checked((long)count)),
             IEnumerable e => e.Cast<object?>().Select(Byte).ToArray(),
             ITuple t => Enumerable.Range(0, t.Length).Select(i => Byte(t[i])).ToArray(),
             _ => throw new InvalidCastException($"cannot convert '{o.GetType().Name}' object to bytes"),
@@ -118,10 +131,16 @@ namespace Typhon.Runtime
             throw SingleByteEncodeError(text, start, limit);
         }
 
-        static UnicodeEncodeError SingleByteEncodeError(string text, int start, int limit)
+        static int SingleByteErrorEnd(string text, int start, int limit)
         {
             int end = start;
             while (end < text.Length && text[end] >= limit) end++;
+            return end;
+        }
+
+        static UnicodeEncodeError SingleByteEncodeError(string text, int start, int limit)
+        {
+            int end = SingleByteErrorEnd(text, start, limit);
             int length = 0;
             foreach (var rune in text.AsSpan(start, end - start).EnumerateRunes()) length++;
             return new UnicodeEncodeError(limit == 128 ? "ascii" : "latin-1", text, start, start + length,
@@ -162,23 +181,35 @@ namespace Typhon.Runtime
         static readonly Encoding Cp437 = CodePagesEncodingProvider.Instance.GetEncoding(
             437, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
 
+        static class UnicodeEncodings
+        {
+            internal static readonly Encoding Utf8 = new UTF8Encoding(false, true);
+            internal static readonly Encoding Utf8WithPreamble = new UTF8Encoding(true, true);
+            internal static readonly Encoding Utf16Native = new UnicodeEncoding(!BitConverter.IsLittleEndian, true, true);
+            internal static readonly Encoding Utf16LittleEndian = new UnicodeEncoding(false, false, true);
+            internal static readonly Encoding Utf16BigEndian = new UnicodeEncoding(true, false, true);
+            internal static readonly Encoding Utf32Native = new UTF32Encoding(!BitConverter.IsLittleEndian, true, true);
+            internal static readonly Encoding Utf32LittleEndian = new UTF32Encoding(false, false, true);
+            internal static readonly Encoding Utf32BigEndian = new UTF32Encoding(true, false, true);
+        }
+
         public static Encoding EncodingOf(string encoding, string errors)
         {
             string e = CodecName(encoding);
             Encoding enc = e switch
             {
-                "utf-8" or "utf8" or "u8" => new UTF8Encoding(false, true),
-                "utf-8-sig" => new UTF8Encoding(true, true),
+                "utf-8" or "utf8" or "u8" => UnicodeEncodings.Utf8,
+                "utf-8-sig" => UnicodeEncodings.Utf8WithPreamble,
                 "ascii" or "us-ascii" => Encoding.ASCII,
                 "latin-1" or "latin1" or "iso-8859-1" or "l1" => Encoding.Latin1,
-                "utf-16" or "utf16" => new UnicodeEncoding(!BitConverter.IsLittleEndian, true, true),
-                "utf-16-le" or "utf-16le" => new UnicodeEncoding(false, false, true),
-                "utf-16-be" or "utf-16be" => new UnicodeEncoding(true, false, true),
-                "utf-32" or "utf32" => new UTF32Encoding(!BitConverter.IsLittleEndian, true, true),
-                "utf-32-le" or "utf-32le" => new UTF32Encoding(false, false, true),
-                "utf-32-be" or "utf-32be" => new UTF32Encoding(true, false, true),
+                "utf-16" or "utf16" => UnicodeEncodings.Utf16Native,
+                "utf-16-le" or "utf-16le" => UnicodeEncodings.Utf16LittleEndian,
+                "utf-16-be" or "utf-16be" => UnicodeEncodings.Utf16BigEndian,
+                "utf-32" or "utf32" => UnicodeEncodings.Utf32Native,
+                "utf-32-le" or "utf-32le" => UnicodeEncodings.Utf32LittleEndian,
+                "utf-32-be" or "utf-32be" => UnicodeEncodings.Utf32BigEndian,
                 "cp437" or "437" or "cspc8codepage437" or "ibm437" => Cp437,
-                "locale" => CodePagesEncodingProvider.Instance.GetEncoding(0) ?? new UTF8Encoding(false, true),
+                "locale" => CodePagesEncodingProvider.Instance.GetEncoding(0) ?? UnicodeEncodings.Utf8,
                 _ => Encoding.GetEncoding(encoding),
             };
             if (errors == "strict") return enc;
@@ -250,58 +281,501 @@ namespace Typhon.Runtime
 
         internal static byte[] Encode(string text, string encoding, string errors)
         {
+            if (Typhon.Stdlib.codecs.IsCp1252(encoding)) return Typhon.Stdlib.codecs.EncodeCp1252(text, errors);
             if (Typhon.Stdlib.codecs.IsIdna(encoding)) return Typhon.Stdlib.codecs.EncodeIdna(text, errors);
-            var codec = EncodingOf(encoding, errors);
+            string name = CodecName(encoding);
+            if (errors is not ("strict" or "ignore" or "replace" or "backslashreplace" or "xmlcharrefreplace" or
+                "namereplace" or "surrogateescape" or "surrogatepass") && name is ("ascii" or "us-ascii"))
+                return Ascii.IsValid(text) ? Encoding.ASCII.GetBytes(text) : EncodeAsciiWithCallback(text, errors);
+            bool useUtf8Policy = errors is not ("strict" or "ignore" or "replace" or "backslashreplace") &&
+                name is ("utf-8" or "utf8" or "u8" or "utf-8-sig");
+            bool useWidePolicy = name is ("utf-16" or "utf16" or "utf-16-le" or "utf-16le" or "utf-16-be" or "utf-16be" or
+                                          "utf-32" or "utf32" or "utf-32-le" or "utf-32le" or "utf-32-be" or "utf-32be");
+            var codec = EncodingOf(encoding, useUtf8Policy || useWidePolicy ? "strict" : errors);
             if (UsesAsciiSurrogateEscape(codec, errors)) return EncodeAsciiSurrogateEscape(text);
             byte[] bytes;
             try { bytes = codec.GetBytes(text); }
+            catch (EncoderFallbackException error) when (useUtf8Policy)
+            {
+                bytes = EncodeUtf8WithPolicy(text, codec, errors, error.Index);
+            }
             catch (EncoderFallbackException error) when (errors == "strict" && codec is UTF8Encoding)
             {
-                int end = error.Index + 1;
-                while (end < text.Length && char.IsSurrogate(text[end]) && !char.IsSurrogatePair(text, end)) end++;
                 var offsets = new StringOffsets(text);
-                throw new UnicodeEncodeError("utf-8", text, offsets.ToCodePoint(error.Index), offsets.ToCodePoint(end),
+                throw new UnicodeEncodeError("utf-8", text, offsets.ToCodePoint(error.Index),
+                    offsets.ToCodePoint(LoneSurrogateRunEnd(text, error.Index)),
                     "surrogates not allowed");
             }
-            return CodecName(encoding) is "utf-8-sig" or "utf-16" or "utf16" or "utf-32" or "utf32"
+            catch (EncoderFallbackException error) when (useWidePolicy)
+            {
+                string pythonName = name switch
+                {
+                    "utf16" => "utf-16", "utf-16le" => "utf-16-le", "utf-16be" => "utf-16-be",
+                    "utf32" => "utf-32", "utf-32le" => "utf-32-le", "utf-32be" => "utf-32-be",
+                    _ => name,
+                };
+                bytes = EncodeWideWithPolicy(text, codec, pythonName, errors, error.Index);
+            }
+            return name is "utf-8-sig" or "utf-16" or "utf16" or "utf-32" or "utf32"
                 ? [.. codec.GetPreamble(), .. bytes] : bytes;
+        }
+
+        static byte[] EncodeWideWithPolicy(string text, Encoding codec, string name, string errors, int invalid)
+        {
+            const string reason = "surrogates not allowed";
+            int width = codec is UTF32Encoding ? 4 : 2;
+            var offsets = new StringOffsets(text);
+            var output = new ArrayBufferWriter<byte>(text.Length);
+            object? handler = null;
+            UnicodeEncodeError? error = null;
+            int offset = 0;
+            while (true)
+            {
+                var valid = text.AsSpan(offset, invalid - offset);
+                if (!valid.IsEmpty)
+                    output.Advance(codec.GetBytes(valid, output.GetSpan(codec.GetMaxByteCount(valid.Length))));
+                if (invalid == text.Length) return output.WrittenSpan.ToArray();
+
+                int startPoint = offsets.ToCodePoint(invalid);
+                int endPoint = startPoint + 1;
+                if (error == null)
+                {
+                    error = new UnicodeEncodeError(name, text, startPoint, endPoint, reason);
+                    handler = Typhon.Stdlib.codecs.lookup_error(errors);
+                }
+                else SetErrorRange(error, startPoint, endPoint, reason);
+                var (replacement, position) = Typhon.Stdlib.codecs.InvokeEncodeErrorHandler(handler!, error);
+                if (replacement is PyBytes bytes)
+                {
+                    if (bytes.Data.Length % width != 0)
+                    {
+                        SetErrorRange(error, startPoint, endPoint, reason);
+                        throw error;
+                    }
+                    output.Write(bytes.Data.AsSpan());
+                }
+                else
+                {
+                    string chars = (string)replacement;
+                    if (!Ascii.IsValid(chars))
+                    {
+                        SetErrorRange(error, startPoint, endPoint, reason);
+                        throw error;
+                    }
+                    if (chars.Length != 0)
+                        output.Advance(codec.GetBytes(chars.AsSpan(), output.GetSpan(codec.GetMaxByteCount(chars.Length))));
+                }
+                offset = offsets.ToCodeUnit(ErrorHandlerPosition(position, offsets.Length));
+                invalid = FindLoneSurrogate(text, offset);
+            }
+        }
+
+        static int LoneSurrogateRunEnd(string text, int start)
+        {
+            int end = start + 1;
+            while (end < text.Length && char.IsSurrogate(text[end]) && !char.IsSurrogatePair(text, end)) end++;
+            return end;
+        }
+
+        static int FindLoneSurrogate(string text, int start)
+        {
+            for (int i = start; i < text.Length; i++)
+            {
+                if (!char.IsSurrogate(text[i])) continue;
+                if (!char.IsSurrogatePair(text, i)) return i;
+                i++;
+            }
+            return text.Length;
+        }
+
+        static byte[] EncodeUtf8WithPolicy(string text, Encoding codec, string errors, int invalid)
+        {
+            const string reason = "surrogates not allowed";
+            bool escape = errors == "surrogateescape";
+            bool pass = errors == "surrogatepass";
+            object? handler = null;
+            UnicodeEncodeError? error = null;
+            StringOffsets offsets = default;
+            var output = new ArrayBufferWriter<byte>(text.Length);
+            int offset = 0;
+            while (true)
+            {
+                var valid = text.AsSpan(offset, invalid - offset);
+                if (!valid.IsEmpty)
+                    output.Advance(codec.GetBytes(valid, output.GetSpan(codec.GetMaxByteCount(valid.Length))));
+                if (invalid == text.Length) return output.WrittenSpan.ToArray();
+
+                int end = LoneSurrogateRunEnd(text, invalid);
+                if (escape || pass)
+                {
+                    invalid += Typhon.Stdlib.codecs.WriteUtf8Surrogates(output, text.AsSpan(invalid, end - invalid), escape);
+                    if (invalid == end)
+                    {
+                        offset = end;
+                        invalid = FindLoneSurrogate(text, offset);
+                        continue;
+                    }
+                }
+
+                if (error == null)
+                {
+                    handler = Typhon.Stdlib.codecs.lookup_error(errors);
+                    offsets = new StringOffsets(text);
+                }
+                int startPoint = offsets.ToCodePoint(invalid);
+                int endPoint = offsets.ToCodePoint(end);
+                if (error == null)
+                    error = new UnicodeEncodeError("utf-8", text, startPoint, endPoint, reason);
+                else
+                    SetErrorRange(error, startPoint, endPoint, reason);
+                var (replacement, position) = Typhon.Stdlib.codecs.InvokeEncodeErrorHandler(handler!, error);
+                offset = offsets.ToCodeUnit(ErrorHandlerPosition(position, offsets.Length));
+                AppendErrorReplacement(output, replacement, error, startPoint, endPoint, reason);
+                invalid = FindLoneSurrogate(text, offset);
+            }
+        }
+
+        static byte[] EncodeAsciiWithCallback(string text, string errors)
+        {
+            const string reason = "ordinal not in range(128)";
+            object handler = Typhon.Stdlib.codecs.lookup_error(errors);
+            var offsets = new StringOffsets(text);
+            var output = new ArrayBufferWriter<byte>(text.Length);
+            UnicodeEncodeError? error = null;
+            int offset = 0;
+            while (offset < text.Length)
+            {
+                var input = text.AsSpan(offset);
+                Ascii.FromUtf16(input, output.GetSpan(input.Length), out int written);
+                output.Advance(written);
+                int firstInvalid = offset + written;
+                if (firstInvalid == text.Length) break;
+
+                int start = offsets.ToCodePoint(firstInvalid);
+                int end = offsets.ToCodePoint(SingleByteErrorEnd(text, firstInvalid, 128));
+                if (error == null)
+                    error = new UnicodeEncodeError("ascii", text, start, end, reason);
+                else
+                    SetErrorRange(error, start, end, reason);
+
+                var (replacement, position) = Typhon.Stdlib.codecs.InvokeEncodeErrorHandler(handler, error);
+                offset = offsets.ToCodeUnit(ErrorHandlerPosition(position, offsets.Length));
+                AppendErrorReplacement(output, replacement, error, start, end, reason);
+            }
+            return output.WrittenSpan.ToArray();
+        }
+
+        static void AppendErrorReplacement(ArrayBufferWriter<byte> output, object replacement, UnicodeEncodeError error,
+            int start, int end, string reason)
+        {
+            if (replacement is PyBytes bytes)
+            {
+                output.Write(bytes.Data.AsSpan());
+                return;
+            }
+            string chars = (string)replacement;
+            if (Ascii.FromUtf16(chars, output.GetSpan(chars.Length), out int written) != OperationStatus.Done)
+            {
+                SetErrorRange(error, start, end, reason);
+                throw error;
+            }
+            output.Advance(written);
+        }
+
+        static void SetErrorRange(UnicodeEncodeError error, int start, int end, string reason)
+        {
+            error.start = start;
+            error.end = end;
+            error.reason = reason;
+        }
+
+        internal static int ErrorHandlerPosition(long position, int length)
+        {
+            if (position < 0) position += length;
+            if (position < 0 || position > length)
+                throw new IndexOutOfRangeException($"position {position} from error handler out of bounds");
+            return (int)position;
         }
 
         public static string Decode(byte[] data, string encoding, string errors)
         {
+            if (Typhon.Stdlib.codecs.IsCp1252(encoding)) return Typhon.Stdlib.codecs.DecodeCp1252(data, errors);
             if (Typhon.Stdlib.codecs.IsIdna(encoding)) return Typhon.Stdlib.codecs.DecodeIdna(data, errors);
             if (Typhon.Stdlib.codecs.IsRawUnicodeEscape(encoding))
                 return Typhon.Stdlib.codecs.raw_unicode_escape_decode(new PyBytes(data), errors).Item1;
-            if (errors == "strict" && CodecName(encoding) is "ascii" or "us-ascii")
+            string name = CodecName(encoding);
+            if (errors == "strict" && name is "ascii" or "us-ascii")
             {
                 int offset = data.AsSpan().IndexOfAnyInRange((byte)128, byte.MaxValue);
                 if (offset >= 0) throw new UnicodeDecodeError("ascii", new PyBytes(data), offset, offset + 1, "ordinal not in range(128)");
             }
             ReadOnlySpan<byte> input = data;
-            switch (CodecName(encoding))
+            switch (name)
             {
                 case "utf-8-sig":
                     if (input.StartsWith(Typhon.Stdlib.codecs.BOM_UTF8.Data)) input = input[3..];
                     break;
                 case "utf-16": case "utf16":
-                    if (input.StartsWith(Typhon.Stdlib.codecs.BOM_UTF16_BE.Data)) { input = input[2..]; encoding = "utf-16-be"; }
-                    else if (input.StartsWith(Typhon.Stdlib.codecs.BOM_UTF16_LE.Data)) { input = input[2..]; encoding = "utf-16-le"; }
-                    break;
                 case "utf-32": case "utf32":
-                    if (input.StartsWith(Typhon.Stdlib.codecs.BOM_UTF32_BE.Data)) { input = input[4..]; encoding = "utf-32-be"; }
-                    else if (input.StartsWith(Typhon.Stdlib.codecs.BOM_UTF32_LE.Data)) { input = input[4..]; encoding = "utf-32-le"; }
-                    break;
+                {
+                    int width = name is "utf-16" or "utf16" ? 2 : 4;
+                    bool? order = WideBomOrder(input, width);
+                    return DecodeWide(data, order.HasValue ? width : 0, order ?? !BitConverter.IsLittleEndian,
+                        width, final: true, errors).Text;
+                }
+                case "utf-16-le": case "utf-16le":
+                    return DecodeWide(data, 0, bigEndian: false, width: 2, final: true, errors).Text;
+                case "utf-16-be": case "utf-16be":
+                    return DecodeWide(data, 0, bigEndian: true, width: 2, final: true, errors).Text;
+                case "utf-32-le": case "utf-32le":
+                    return DecodeWide(data, 0, bigEndian: false, width: 4, final: true, errors).Text;
+                case "utf-32-be": case "utf-32be":
+                    return DecodeWide(data, 0, bigEndian: true, width: 4, final: true, errors).Text;
             }
-            var codec = EncodingOf(encoding, errors == "surrogatepass" ? "strict" : errors);
+            bool useUtf8Policy = name is ("utf-8" or "utf8" or "u8" or "utf-8-sig") &&
+                errors is not ("strict" or "ignore" or "replace" or "backslashreplace");
+            var codec = EncodingOf(encoding, useUtf8Policy || errors == "surrogatepass" ? "strict" : errors);
             if (UsesAsciiSurrogateEscape(codec, errors)) return DecodeAsciiSurrogateEscape(data);
-            if (errors == "surrogatepass")
-            {
-                if (codec is UTF8Encoding) return DecodeUtf8(input, encoding, errors);
-                if (codec is UnicodeEncoding or UTF32Encoding) return DecodeSurrogatePass(input, codec, encoding);
-            }
+            if (codec is UnicodeEncoding)
+                return DecodeWide(data, 0, codec.CodePage == UnicodeEncodings.Utf16BigEndian.CodePage,
+                    width: 2, final: true, errors).Text;
+            if (codec is UTF32Encoding)
+                return DecodeWide(data, 0, codec.CodePage == UnicodeEncodings.Utf32BigEndian.CodePage,
+                    width: 4, final: true, errors).Text;
+            if (!useUtf8Policy && errors == "surrogatepass" && codec is UTF8Encoding)
+                return DecodeUtf8(input, encoding, errors);
             try { return codec.GetString(input); }
+            catch (DecoderFallbackException error) when (useUtf8Policy)
+            {
+                if (errors is "surrogateescape" or "surrogatepass")
+                    return DecodeUtf8(input, "utf-8", errors);
+                return DecodeUtf8WithCallback(input, codec, errors, error);
+            }
+            catch (DecoderFallbackException error) when (errors == "strict" && codec is UTF8Encoding &&
+                                                          error.BytesUnknown is { Length: > 0 } invalid)
+            {
+                // Fallback offsets are relative to the span passed to GetString, after any BOM.
+                int start = error.Index;
+                OperationStatus status = Rune.DecodeFromUtf8(input[start..], out _, out _);
+                throw new UnicodeDecodeError("utf-8", new PyBytes(input.ToArray()), start, start + invalid.Length,
+                    Utf8DecodeReason(status, input[start]));
+            }
             catch (DecoderFallbackException ex) { throw new ArgumentException($"'{encoding}' codec can't decode byte: {ex.Message}"); }
         }
+
+        static ushort ReadUtf16Unit(ReadOnlySpan<byte> payload, int offset, bool bigEndian) =>
+            bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(payload[offset..])
+                      : BinaryPrimitives.ReadUInt16LittleEndian(payload[offset..]);
+
+        static bool IsUtf16High(ushort unit) => unit is >= 0xd800 and <= 0xdbff;
+        static bool IsUtf16Low(ushort unit) => unit is >= 0xdc00 and <= 0xdfff;
+
+        // Only used after stock UTF-16 rejects the complete span. Its fallback
+        // offsets can point beyond the offending high surrogate.
+        static (int Start, int End, string Reason)? InvalidUtf16(ReadOnlySpan<byte> payload, bool bigEndian)
+        {
+            for (int i = 0; i + 1 < payload.Length; i += 2)
+            {
+                ushort unit = ReadUtf16Unit(payload, i, bigEndian);
+                if (IsUtf16Low(unit)) return (i, i + 2, "illegal encoding");
+                if (!IsUtf16High(unit)) continue;
+                if (payload.Length - i < 4) return null;
+                if (!IsUtf16Low(ReadUtf16Unit(payload, i + 2, bigEndian)))
+                    return (i, i + 2, "illegal UTF-16 surrogate");
+                i += 2;
+            }
+            return null;
+        }
+
+        internal static bool? WideBomOrder(ReadOnlySpan<byte> data, int width)
+        {
+            if (data.StartsWith(width == 2 ? Typhon.Stdlib.codecs.BOM_UTF16_BE.Data : Typhon.Stdlib.codecs.BOM_UTF32_BE.Data))
+                return true;
+            if (data.StartsWith(width == 2 ? Typhon.Stdlib.codecs.BOM_UTF16_LE.Data : Typhon.Stdlib.codecs.BOM_UTF32_LE.Data))
+                return false;
+            return null;
+        }
+
+        internal static (string Text, int Consumed) DecodeWide(byte[] data, int prefix, bool bigEndian, int width,
+            bool final, string errors)
+        {
+            var codec = width == 2
+                ? (bigEndian ? UnicodeEncodings.Utf16BigEndian : UnicodeEncodings.Utf16LittleEndian)
+                : (bigEndian ? UnicodeEncodings.Utf32BigEndian : UnicodeEncodings.Utf32LittleEndian);
+            var frame = DecodeWidePrefix(data.AsSpan(prefix), codec, bigEndian, width, final);
+            if (frame.Fault == null) return (frame.Text!, prefix + frame.Complete);
+
+            string name = width == 2 ? (bigEndian ? "utf-16-be" : "utf-16-le")
+                                     : (bigEndian ? "utf-32-be" : "utf-32-le");
+            object handler = Typhon.Stdlib.codecs.lookup_error(errors);
+            var bytes = new PyBytes((byte[])data.Clone());
+            var result = new StringBuilder();
+            UnicodeDecodeError? error = null;
+            int offset = prefix;
+            while (frame.Fault is { } fault)
+            {
+                result.Append(frame.Text ?? codec.GetString(bytes.Data.AsSpan(offset, fault.Start)));
+                int start = offset + fault.Start;
+                int end = offset + fault.End;
+                if (error == null)
+                    error = new UnicodeDecodeError(name, bytes, start, end, fault.Reason);
+                else
+                {
+                    error.start = start;
+                    error.end = end;
+                    error.reason = fault.Reason;
+                }
+
+                var (replacement, position) = Typhon.Stdlib.codecs.InvokeDecodeErrorHandler(handler, error);
+                bytes = error.RequireBytesObject();
+                offset = ErrorHandlerPosition(position, bytes.Count);
+                result.Append(replacement);
+                frame = DecodeWidePrefix(bytes.Data.AsSpan(offset), codec, bigEndian, width, final);
+            }
+            result.Append(frame.Text);
+            return (result.ToString(), offset + frame.Complete);
+        }
+
+        static (string? Text, int Complete, (int Start, int End, string Reason)? Fault) DecodeWidePrefix(
+            ReadOnlySpan<byte> payload, Encoding codec, bool bigEndian, int width, bool final)
+        {
+            int complete = payload.Length & -width;
+            if (width == 2 && complete >= 2 && IsUtf16High(ReadUtf16Unit(payload, complete - 2, bigEndian)))
+                complete -= 2;
+
+            string text;
+            try { text = codec.GetString(payload[..complete]); }
+            catch (DecoderFallbackException failure)
+            {
+                var fault = width == 2 ? InvalidUtf16(payload, bigEndian) : InvalidUtf32(failure, bigEndian);
+                if (!fault.HasValue) throw new InvalidOperationException("Unexpected strict Unicode fallback", failure);
+                return (null, complete, fault);
+            }
+
+            if (final && complete != payload.Length)
+            {
+                string reason = width == 2 && payload.Length - complete >= 2 ? "unexpected end of data" : "truncated data";
+                return (text, complete, (complete, payload.Length, reason));
+            }
+            return (text, complete, null);
+        }
+
+        static (int Start, int End, string Reason)? InvalidUtf32(DecoderFallbackException failure, bool bigEndian)
+        {
+            if (failure.BytesUnknown is not { Length: 4 } invalid) return null;
+            uint word = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(invalid) : BinaryPrimitives.ReadUInt32LittleEndian(invalid);
+            return word switch
+            {
+                > 0x10ffff => (failure.Index, failure.Index + invalid.Length, "code point not in range(0x110000)"),
+                >= 0xd800 and <= 0xdfff => (failure.Index, failure.Index + invalid.Length, "code point in surrogate code point range(0xd800, 0xe000)"),
+                _ => null,
+            };
+        }
+
+        // Final-aware UTF-8 recovery, also suitable for the native utf_8_decode primitive.
+        // Successful spans and incomplete boundaries remain the framework converter's work.
+        internal static (string Text, int Consumed) DecodeUtf8Stateful(byte[] data, bool final, string errors)
+        {
+            var bytes = new PyBytes((byte[])data.Clone());
+            var result = new StringBuilder(data.Length);
+            UnicodeDecodeError? error = null;
+            object? handler = null;
+            int offset = 0;
+            while (true)
+            {
+                var pending = bytes.Data.AsSpan(offset);
+                char[] chars = new char[pending.Length];
+                OperationStatus status = Utf8.ToUtf16(pending, chars, out int read, out int written,
+                    replaceInvalidSequences: false, isFinalBlock: final);
+                result.Append(chars, 0, written);
+                if (status is OperationStatus.Done or OperationStatus.NeedMoreData)
+                    return (result.ToString(), offset + read);
+                if (status != OperationStatus.InvalidData)
+                    throw new InvalidOperationException("Unexpected UTF-8 conversion status");
+
+                var invalid = pending[read..];
+                // CPython buffers this two-byte surrogate prefix in non-final mode,
+                // while the stock converter recognizes its eventual invalidity early.
+                if (!final && invalid.Length == 2 && invalid[0] == 0xed && invalid[1] is >= 0xa0 and <= 0xbf)
+                    return (result.ToString(), offset + read);
+
+                DecoderFallbackException failure;
+                try
+                {
+                    UnicodeEncodings.Utf8.GetString(invalid);
+                    throw new InvalidOperationException("UTF-8 invalid data was not rejected");
+                }
+                catch (DecoderFallbackException rejected) { failure = rejected; }
+                if (failure.Index != 0 || failure.BytesUnknown is not { Length: > 0 } unknown)
+                    throw new InvalidOperationException("Unexpected UTF-8 fallback position", failure);
+                OperationStatus reasonStatus = Rune.DecodeFromUtf8(invalid, out _, out _);
+                int start = offset + read;
+                int end = start + unknown.Length;
+                string reason = Utf8DecodeReason(reasonStatus, invalid[0]);
+                if (error == null)
+                {
+                    error = new UnicodeDecodeError("utf-8", bytes, start, end, reason);
+                    handler = Typhon.Stdlib.codecs.lookup_error(errors);
+                }
+                else
+                {
+                    error.start = start;
+                    error.end = end;
+                    error.reason = reason;
+                }
+                var (replacement, position) = Typhon.Stdlib.codecs.InvokeDecodeErrorHandler(handler!, error);
+                bytes = error.RequireBytesObject();
+                offset = ErrorHandlerPosition(position, bytes.Count);
+                result.Append(replacement);
+            }
+        }
+
+        static string DecodeUtf8WithCallback(ReadOnlySpan<byte> input, Encoding codec, string errors, DecoderFallbackException failure)
+        {
+            object handler = Typhon.Stdlib.codecs.lookup_error(errors);
+            var bytes = new PyBytes(input.ToArray());
+            var result = new StringBuilder(input.Length);
+            UnicodeDecodeError? error = null;
+            int offset = 0;
+            while (true)
+            {
+                var pending = bytes.Data.AsSpan(offset);
+                int index = failure.Index;
+                result.Append(codec.GetString(pending[..index]));
+                OperationStatus status = Rune.DecodeFromUtf8(pending[index..], out _, out _);
+                int start = offset + index;
+                int end = start + failure.BytesUnknown!.Length;
+                string reason = Utf8DecodeReason(status, pending[index]);
+                if (error == null)
+                    error = new UnicodeDecodeError("utf-8", bytes, start, end, reason);
+                else
+                {
+                    // The callback can retain this exception and change its encoding and object.
+                    error.start = start;
+                    error.end = end;
+                    error.reason = reason;
+                }
+
+                var (replacement, position) = Typhon.Stdlib.codecs.InvokeDecodeErrorHandler(handler, error);
+                bytes = error.RequireBytesObject();
+                offset = ErrorHandlerPosition(position, bytes.Count);
+                result.Append(replacement);
+
+                try
+                {
+                    result.Append(codec.GetString(bytes.Data.AsSpan(offset)));
+                    return result.ToString();
+                }
+                catch (DecoderFallbackException next)
+                {
+                    failure = next;
+                }
+            }
+        }
+
+        static string Utf8DecodeReason(OperationStatus status, byte lead) =>
+            status == OperationStatus.NeedMoreData ? "unexpected end of data" :
+            lead is < 0xc2 or > 0xf4 ? "invalid start byte" : "invalid continuation byte";
 
         internal static string DecodeUtf8(ReadOnlySpan<byte> data, string name, string errors)
         {
@@ -330,34 +804,11 @@ namespace Typhon.Runtime
                 }
                 else
                 {
-                    string reason = status == OperationStatus.NeedMoreData ? "unexpected end of data" :
-                        input[0] is < 0xc2 or > 0xf4 ? "invalid start byte" : "invalid continuation byte";
-                    throw new UnicodeDecodeError(name, new PyBytes(data.ToArray()), index, index + Math.Max(1, consumed), reason);
+                    throw new UnicodeDecodeError(name, new PyBytes(data.ToArray()), index, index + Math.Max(1, consumed),
+                        Utf8DecodeReason(status, input[0]));
                 }
             }
             return result.ToString();
-        }
-
-        static string DecodeSurrogatePass(ReadOnlySpan<byte> input, Encoding codec, string name)
-        {
-            int width = codec is UTF32Encoding ? 4 : 2;
-            if (input.Length % width != 0)
-                throw new UnicodeDecodeError(name, new PyBytes(input.ToArray()), input.Length - input.Length % width,
-                    input.Length, "truncated data");
-            bool bigEndian = codec.CodePage is 1201 or 12001;
-            var output = new StringBuilder(input.Length / width);
-            for (int offset = 0; offset < input.Length; offset += width)
-            {
-                var unit = input[offset..];
-                uint codepoint = width == 2 ?
-                    (bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(unit) : BinaryPrimitives.ReadUInt16LittleEndian(unit)) :
-                    (bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(unit) : BinaryPrimitives.ReadUInt32LittleEndian(unit));
-                if (codepoint <= 0xffff) output.Append((char)codepoint);
-                else if (codepoint <= 0x10ffff) output.Append(char.ConvertFromUtf32((int)codepoint));
-                else throw new UnicodeDecodeError(name, new PyBytes(input.ToArray()), offset, offset + width,
-                    "code point not in range(0x110000)");
-            }
-            return output.ToString();
         }
 
         public static string Hex(ReadOnlySpan<byte> data, string? sep = null)
@@ -704,6 +1155,22 @@ namespace Typhon.Runtime
         public byte[] ToArray() => _data.ToArray();
         /// <summary>The storage itself (a memoryview of the bytearray reads and writes it).</summary>
         internal List<byte> Buffer => _data;
+
+        /// <summary>Resize in place, preserving the prefix and zero-initializing newly exposed bytes.</summary>
+        public object? resize([PyPositionalOnly] object? size)
+        {
+            object index = Builtins.__index_value(size);
+            int count = ByteOps.CheckedCount(index is BigInteger wide ? checked((long)wide) : (long)index);
+            int previous = _data.Count;
+            if (count < previous)
+                _data.RemoveRange(count, previous - count);
+            else if (count > previous)
+            {
+                CollectionsMarshal.SetCount(_data, count);
+                CollectionsMarshal.AsSpan(_data)[previous..].Clear();
+            }
+            return null;
+        }
 
         /// <summary>take_bytes(n=None) (Python 3.15): the first n bytes (all of them) as bytes, removed from the bytearray.</summary>
         public PyBytes take_bytes(long? n = null)

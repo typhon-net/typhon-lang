@@ -1,0 +1,32 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for name in ("utf-8", "utf-8-sig"):
+    factory = codecs.getincrementalencoder(name)
+    print(name, factory is codecs.lookup(name).incrementalencoder)
+    explicit = factory("strict")
+    print("explicit", explicit.encode("Q", True).hex())
+    e = factory()
+    print("initial", e.getstate(), e.encode("", False).hex(), e.getstate())
+    print("chunks", e.encode("A", False).hex(), e.encode("€", True).hex(), e.encode("B", False).hex(), e.getstate())
+    e.reset()
+    print("reset", e.getstate(), e.encode("Z", True).hex(), e.getstate())
+    e.setstate(1)
+    print("set-one", e.getstate(), e.encode("X").hex(), e.getstate())
+    e.setstate(0)
+    print("set-zero", e.getstate(), e.encode("Y").hex(), e.getstate())
+    e.reset()
+    try:
+        e.encode(chr(0xd800), False)
+    except UnicodeEncodeError as error:
+        print("error", error.encoding, error.start, error.end, error.reason, e.getstate())
+    print("after-error", e.encode("K", True).hex(), e.getstate())
+    try:
+        e.encode(chr(0xdc80), True)
+    except UnicodeEncodeError as error:
+        print("separate-surrogate", error.encoding, error.start, error.end, error.reason, e.getstate())
+    for policy in ("ignore", "replace", "backslashreplace"):
+        d = codecs.lookup(name).incrementalencoder(errors=policy)
+        print(policy, d.encode(chr(0xd800) + "A", False).hex(), d.encode("Z", True).hex(), d.getstate())

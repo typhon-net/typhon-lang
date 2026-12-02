@@ -1,0 +1,42 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import errno
+import os
+import tempfile
+
+
+with tempfile.TemporaryDirectory() as directory:
+    path = os.path.join(directory, "data.bin")
+    with open(path, "wb") as stream:
+        stream.write(b"abcdef")
+
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        data = bytearray(b"......")
+        view = memoryview(data)
+        print(os.readinto(fd, view[1:4]), bytes(data), os.lseek(fd, 0, os.SEEK_CUR))
+        for destination in (b"...", view.toreadonly(), view[::2]):
+            try:
+                os.readinto(fd, destination)
+            except (TypeError, BufferError):
+                print("rejected", os.lseek(fd, 0, os.SEEK_CUR))
+        print(os.readinto(fd, view[0:0]), os.lseek(fd, 0, os.SEEK_CUR))
+        tail = bytearray(b"----")
+        print(os.readinto(fd, tail), bytes(tail))
+        print(os.readinto(fd, tail), bytes(tail), os.lseek(fd, 0, os.SEEK_CUR))
+    finally:
+        os.close(fd)
+
+    try:
+        os.readinto(fd, bytearray(1))
+    except OSError as error:
+        print("closed", error.errno == errno.EBADF)
+
+    fd = os.open(path, os.O_WRONLY)
+    try:
+        os.readinto(fd, bytearray(1))
+    except OSError as error:
+        print("write-only", error.errno == errno.EBADF)
+    finally:
+        os.close(fd)

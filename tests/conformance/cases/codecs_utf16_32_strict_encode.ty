@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+for name in ("utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be"):
+    for value in ("😀A" + chr(0xd800) + "Z", "😀" + chr(0xdc80) + chr(0xd801) + "Z"):
+        for route in ("codecs", "str"):
+            try:
+                if route == "codecs":
+                    codecs.encode(value, name, "strict")
+                else:
+                    value.encode(name, "strict")
+                print("unexpected", name, route)
+            except UnicodeEncodeError as error:
+                print(name, route, error.encoding, error.object is value,
+                      error.args[1] is error.object, error.start, error.end, error.reason)
+                print(str(error))
+    valid = codecs.encode("A😀Z", name, "strict")
+    if name == "utf-16":
+        print("valid", name, valid.startswith(codecs.BOM_UTF16), len(valid))
+    elif name == "utf-32":
+        print("valid", name, valid.startswith(codecs.BOM_UTF32), len(valid))
+    else:
+        print("valid", name, valid.hex())

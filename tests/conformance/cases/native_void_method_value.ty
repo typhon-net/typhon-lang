@@ -1,0 +1,28 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import io
+
+
+class Stream(io.BytesIO):
+    pass
+
+
+class Decoder(codecs.BufferedIncrementalDecoder):
+    pass
+
+
+stream = Stream(b"abc")
+print("close", stream.close(), stream.closed)
+ordinary = io.BytesIO()
+closed = ordinary.close()
+print("assigned", closed is None, ordinary.closed)
+statement = Stream()
+statement.close()
+print("statement", statement.closed)
+
+decoder = Decoder()
+decoder.setstate((b"xy", 0))
+print("before", decoder.getstate())
+print("reset", decoder.reset(), decoder.getstate())

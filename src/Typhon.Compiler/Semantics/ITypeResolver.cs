@@ -55,6 +55,10 @@ namespace Typhon.Compiler.Semantics
         public string NarrowTo;
         public bool IsParams;
         public bool IsPackedArguments;
+        /// <summary>The parameter stores additional Python keyword arguments.</summary>
+        public bool IsKeywordArguments;
+        /// <summary>The parameter cannot be supplied by name from Python.</summary>
+        public bool IsPositionalOnly;
         public bool IsKeywordOnly;
         public bool IsOptional;
         /// <summary>The parameter is System.Delegate itself (ASP.NET Core's MapGet): any function, by its own signature.</summary>

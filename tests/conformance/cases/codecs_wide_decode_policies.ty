@@ -1,0 +1,109 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import sys
+
+
+def report_error(label: str, policy: str, error: UnicodeDecodeError):
+    print(label, policy, error.encoding, error.object.hex(), error.start, error.end, error.reason,
+          error.args[2], error.args[3], error.args[4], error.args[1] is error.object)
+
+
+for label, encoding, payload in (
+    ("16-high-odd", "utf-16-le", "410000d8ff"),
+    ("16-be-bom", "utf-16", "feff0041d800005a"),
+    ("32-high-tail", "utf-32-le", "4100000000d80000ff"),
+    ("32-over-tail", "utf-32-le", "4100000000001100ff"),
+    ("32-be-invalid", "utf-32-be", "001100005a000000"),
+):
+    data = bytes.fromhex(payload)
+    for policy in ("replace", "ignore", "backslashreplace", "surrogatepass"):
+        try:
+            print(label, policy, ascii(codecs.decode(data, encoding, policy)))
+        except UnicodeDecodeError as error:
+            report_error(label, policy, error)
+
+
+for label, encoding, payload, cut in (
+    ("16-pass", "utf-16-le", "410000d85a00", 4),
+    ("16-pair", "utf-16-le", "41003dd800de5a00", 5),
+    ("32-pass", "utf-32-le", "4100000000d800005a000000", 8),
+    ("32-partial", "utf-32-le", "4100000000d800005a000000", 7),
+):
+    data = bytes.fromhex(payload)
+    decoder = codecs.getincrementaldecoder(encoding)("surrogatepass")
+    left = decoder.decode(data[:cut])
+    restored = codecs.getincrementaldecoder(encoding)("surrogatepass")
+    saved = decoder.getstate()
+    restored.setstate(saved)
+    right = decoder.decode(data[cut:], True)
+    print(label, ascii(left), saved, ascii(right), restored.decode(data[cut:], True) == right)
+
+
+for encoding, payload in (
+    ("utf-16-le", "00d8"),
+    ("utf-32-le", "00d80000"),
+):
+    data = bytes.fromhex(payload)
+    for policy in ("replace", "ignore", "backslashreplace", "surrogatepass"):
+        decoder = codecs.getincrementaldecoder(encoding)(policy)
+        left = decoder.decode(data)
+        saved = decoder.getstate()
+        print("flush", encoding, policy, ascii(left), saved, ascii(decoder.decode(b"", True)), decoder.getstate())
+
+
+for encoding, payload, cut in (
+    ("utf-16-le", "410000d8ff", 4),
+    ("utf-32-le", "4100000000d80000ff", 7),
+):
+    data = bytes.fromhex(payload)
+    decoder = codecs.getincrementaldecoder(encoding)("surrogatepass")
+    print("before failure", encoding, ascii(decoder.decode(data[:cut])), decoder.getstate())
+    saved = decoder.getstate()
+    try:
+        decoder.decode(data[cut:], True)
+    except UnicodeDecodeError as error:
+        report_error("resume", "surrogatepass", error)
+        print("state unchanged", decoder.getstate() == saved)
+
+
+for encoding, payload, selected_be in (
+    ("utf-16", "feff0041d800005a", True),
+    ("utf-32", "0000feff000000410000d8000000005a", True),
+):
+    data = bytes.fromhex(payload)
+    decoder = codecs.getincrementaldecoder(encoding)("surrogatepass")
+    first = decoder.decode(data[:1])
+    second = decoder.decode(data[1:], True)
+    flag = 0 if (sys.byteorder == "big") == selected_be else 1
+    print("split BOM", encoding, ascii(first), ascii(second), decoder.getstate() == (b"", flag))
+
+print("valid unknown", bytes.fromhex("4100").decode("utf-16-le", "audit-wide-unknown"))
+try:
+    bytes.fromhex("410000").decode("utf-16-le", "audit-wide-unknown")
+except LookupError as error:
+    print("malformed unknown", str(error))
+try:
+    codecs.decode(bytes.fromhex("feff0041d800005a"), "utf-16", "surrogateescape")
+except UnicodeDecodeError as error:
+    report_error("surrogateescape", "utf-16", error)
+print("surrogateescape utf-32", ascii(bytes.fromhex("41000000ff").decode("utf-32-le", "surrogateescape")))
+
+
+def shorter(error: UnicodeDecodeError) -> tuple[str, int]:
+    error.object = bytes.fromhex("4c00")
+    return "X", -2
+
+
+def longer(error: UnicodeDecodeError) -> tuple[str, int]:
+    error.object = bytes.fromhex("4100420043004400")
+    return "X", -2
+
+
+codecs.register_error("audit-wide-shorter", shorter)
+codecs.register_error("audit-wide-longer", longer)
+decoder = codecs.getincrementaldecoder("utf-16-le")("audit-wide-shorter")
+print("shorter", decoder.decode(bytes.fromhex("410000d85a00")), decoder.getstate())
+decoder = codecs.getincrementaldecoder("utf-16-le")("audit-wide-longer")
+print("longer", decoder.decode(bytes.fromhex("00dc")), decoder.getstate())

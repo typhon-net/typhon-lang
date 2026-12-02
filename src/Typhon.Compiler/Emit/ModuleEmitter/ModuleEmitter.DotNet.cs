@@ -90,28 +90,31 @@ namespace Typhon.Compiler.Emit
             return null;
         }
 
-        IReadOnlyList<Semantics.MemberSig> DotNetOverloads(CallExpr c)
+        IReadOnlyList<Semantics.MemberSig> DotNetOverloads(CallExpr c, bool nativePythonInstanceOnly = false)
         {
             if (c.Func is AttributeExpr fa)
             {
-                if (DotNetStaticMeta(fa.Target) is string sm) return _r.GetMembers(sm, fa.Name).Where(m => m.IsMethod && m.IsStatic).ToList();
+                if (DotNetStaticMeta(fa.Target) is string sm)
+                    return nativePythonInstanceOnly ? null : _r.GetMembers(sm, fa.Name).Where(m => m.IsMethod && m.IsStatic).ToList();
                 if (fa.Target is NameExpr sn && sn.Id == "self")
                 {
-                    if (GdSelfMembers(fa.Name).Where(m => m.IsMethod).ToList() is { Count: > 0 } gs) return gs;
-                    return _cls == null ? null : InheritedDotNetOverloads(_cls.Def, fa.Name);
+                    if (!nativePythonInstanceOnly && GdSelfMembers(fa.Name).Where(m => m.IsMethod).ToList() is { Count: > 0 } gs) return gs;
+                    return _cls == null ? null : InheritedDotNetOverloads(_cls.Def, fa.Name, nativePythonInstanceOnly: nativePythonInstanceOnly);
                 }
                 var rt = InferType(fa.Target);
                 if (ClassKeyOfType(rt, out _) is string key && ClassDefOfKey(key) is ClassDef cls)
-                    return InheritedDotNetOverloads(cls, fa.Name);
+                    return InheritedDotNetOverloads(cls, fa.Name, nativePythonInstanceOnly: nativePythonInstanceOnly);
                 if (DotNetMeta(rt) is string im)
                 {
+                    if (nativePythonInstanceOnly && !IsNativePythonClass(im)) return null;
                     var instance = _r.GetMembers(im, fa.Name).Where(m => m.IsMethod && !m.IsStatic).ToList();
                     // app.MapGet(...): an extension method of an imported namespace (when the type has no such method itself)
-                    return instance.Count > 0 ? instance : _r.GetExtensionMethods(im, fa.Name, _usingNamespaces) is { Count: > 0 } ext ? ext.ToList() : instance;
+                    return instance.Count > 0 || nativePythonInstanceOnly ? instance :
+                        _r.GetExtensionMethods(im, fa.Name, _usingNamespaces) is { Count: > 0 } ext ? ext.ToList() : instance;
                 }
                 return null;
             }
-            if (c.Func is NameExpr fn && !IsShadowed(fn.Id))
+            if (!nativePythonInstanceOnly && c.Func is NameExpr fn && !IsShadowed(fn.Id))
             {
                 foreach (var st in _staticTypes)
                 {
@@ -130,7 +133,7 @@ namespace Typhon.Compiler.Emit
 
         /// <summary>Instance members inherited from a .NET base, unless a Typhon class defines that member.</summary>
         IReadOnlyList<Semantics.MemberSig> InheritedDotNetOverloads(
-            ClassDef cls, string name, int depth = 0, bool fromSuper = false)
+            ClassDef cls, string name, int depth = 0, bool fromSuper = false, bool nativePythonInstanceOnly = false)
         {
             if (depth > 20 || !fromSuper && cls.Body.OfType<FunctionDef>().Any(f => f.Name == name)) return null;
             foreach (var b in cls.Bases)
@@ -139,10 +142,11 @@ namespace Typhon.Compiler.Emit
                 if (py != null)
                 {
                     if (DefinesInHierarchy(py, name)) return null;
-                    if (InheritedDotNetOverloads(py, name, depth + 1) is { } inherited) return inherited;
+                    if (InheritedDotNetOverloads(py, name, depth + 1, nativePythonInstanceOnly: nativePythonInstanceOnly) is { } inherited)
+                        return inherited;
                 }
                 else if (meta != null && _r.GetMembers(meta, name).Where(m => m.IsMethod && !m.IsStatic).ToList() is { Count: > 0 } methods)
-                    return methods;
+                    return !nativePythonInstanceOnly || IsNativePythonClass(meta) ? methods : null;
             }
             return null;
         }

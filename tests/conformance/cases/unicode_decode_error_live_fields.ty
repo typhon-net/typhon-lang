@@ -1,0 +1,18 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+original = bytearray(b"\xffZ")
+error = UnicodeDecodeError("utf-8", original, 0, 1, "invalid start byte")
+print(type(error.object).__name__, error.object.hex(), error.args[1] is original, str(error))
+original[0] = 0
+print(error.object.hex(), error.args[1].hex())
+error.encoding = "changed"
+error.start = 1
+error.end = 2
+error.reason = "new reason"
+print(str(error), error.args[0], error.args[2], error.args[3], error.args[4])
+error.object = original
+try:
+    print(str(error))
+except TypeError as caught:
+    print(type(caught).__name__, str(caught))

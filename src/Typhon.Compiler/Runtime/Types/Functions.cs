@@ -955,7 +955,7 @@ namespace Typhon.Runtime
             PyFunction pf => pf.__call__(args),
             PyBoundMethod bm => bm.__call__(args),
             IPyKeywordCallable callable => callable.__call_kw__(args, null),
-            Delegate d => Unwrapped(() => d.DynamicInvoke(args)),
+            Delegate d => Unwrapped(() => InvokeDelegate(d, args)),
             // a builtin type as a value (conv = int; conv("5")): the builtin's conversion
             Type t when PyMetaclasses.TryBindMember(t, "__call__", out var metaclassCall) => __invoke(metaclassCall, args),
             Type t when PyMetaclasses.IsMetaclass(t) || t == typeof(Type) && args.Length != 1 =>
@@ -968,6 +968,24 @@ namespace Typhon.Runtime
             null => throw new NullReferenceException("'NoneType' object is not callable"),
             _ => CallMember(f).__call__(args),
         };
+
+        static object? InvokeDelegate(Delegate function, object?[] args)
+        {
+            try { return function.DynamicInvoke(args); }
+            catch (System.Reflection.TargetParameterCountException)
+            {
+                // DynamicInvoke does not fill omitted defaults. Only inspect the method
+                // after the normal call fails, and only when its parameters correspond
+                // directly to the single delegate target's signature.
+                var parameters = function.Method.GetParameters();
+                if (args.Length < parameters.Length && function.GetInvocationList().Length == 1 &&
+                    function.GetType().GetMethod("Invoke")!.GetParameters().Length == parameters.Length &&
+                    parameters.Skip(args.Length).All(parameter => parameter.IsOptional) &&
+                    PyArgs.Bind(parameters, args, null, out var bound) >= 0)
+                    return function.DynamicInvoke(bound);
+                throw;
+            }
+        }
 
         static PyPartial ConstructPartial(object?[] args, IDictionary<string, object?>? keywords) => args.Length > 0
             ? new PyPartial(args[0], args[1..], keywords)

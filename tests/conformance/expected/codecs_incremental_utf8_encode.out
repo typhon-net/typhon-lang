@@ -1,0 +1,26 @@
+utf-8 True
+explicit 51
+initial 0  0
+chunks 41 e282ac 42 0
+reset 0 5a 0
+set-one 0 58 0
+set-zero 0 59 0
+error utf-8 0 1 surrogates not allowed 0
+after-error 4b 0
+separate-surrogate utf-8 0 1 surrogates not allowed 0
+ignore 41 5a 0
+replace 3f41 5a 0
+backslashreplace 5c756438303041 5a 0
+utf-8-sig True
+explicit efbbbf51
+initial 1 efbbbf 0
+chunks 41 e282ac 42 0
+reset 1 efbbbf5a 0
+set-one 1 efbbbf58 0
+set-zero 0 59 0
+error utf-8 0 1 surrogates not allowed 0
+after-error 4b 0
+separate-surrogate utf-8 0 1 surrogates not allowed 0
+ignore efbbbf41 5a 0
+replace efbbbf3f41 5a 0
+backslashreplace efbbbf5c756438303041 5a 0

@@ -9,14 +9,15 @@ namespace Typhon.Cli;
 /// <summary>Compiling in this process (the slow path for `run`; the only path for `emit` and `build`).</summary>
 internal static class LocalCommand
 {
-    public static int Execute(string command, string entryPath, int mode, string modeName, string[] programArgs, string? outDir, bool aot,
+    public static int Execute(string command, string entryPath, int mode, string modeName, string? pyLibRoot, string[] programArgs, string? outDir, bool aot,
                               bool timing, bool useCache, bool startServer, Stopwatch total)
     {
         // start the server now: it warms up while this process compiles, and the next run uses it
         if (startServer) CompileServer.StartInBackground();
 
         var target = command is "run" or "check" ? CompileTarget.Script : CompileTarget.Build;
-        var output = CliCompiler.Compile(entryPath, CliCompiler.TypeModeOf(mode), target, csharpOnly: command == "emit", bigInts: CliCompiler.BigIntsOf(mode));
+        var output = CliCompiler.Compile(entryPath, CliCompiler.TypeModeOf(mode), target, csharpOnly: command == "emit", bigInts: CliCompiler.BigIntsOf(mode),
+                                         pyLibRoot: pyLibRoot);
         if (command == "emit")
         {
             Console.WriteLine(output.EntryCode);
@@ -49,7 +50,7 @@ internal static class LocalCommand
         if (command == "build" && aot) return NativeAotBuilder.Build(output.Compilation!, output.Trees, entryPath, outDir, output.Packages);
         if (command == "build") return WriteBuild(output, entryPath, outDir);
 
-        if (useCache) ScriptCache.Store(entryPath, modeName, output.Pe!, output.Pdb, output.Probes, output.Messages, output.Frameworks, output.PackageAssemblies);
+        if (useCache) ScriptCache.Store(entryPath, modeName, pyLibRoot, output.Pe!, output.Pdb, output.Probes, output.Messages, output.Frameworks, output.PackageAssemblies);
         return ProgramRunner.Run(output.Pe!, output.Pdb, programArgs, timing, output.Frameworks, output.PackageAssemblies);
     }
 

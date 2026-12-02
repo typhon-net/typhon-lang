@@ -1,0 +1,2 @@
+[('write', b'x'), ('seek', 2, 0), ('close',)]
+[('value', 7), ('close', 0)]

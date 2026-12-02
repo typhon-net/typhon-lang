@@ -57,11 +57,12 @@ CASES = {
     "csv": {"short": 512, "long": 512, "quoted": 512, "escaped": 512},
     "argparse": {"construct": 128, "options": 128, "subcommand": 128,
                  "known": 128, "help": 128, "error": 128},
+    "codecs": {"utf8-decode": 64, "utf8-encode": 64, "utf8-lookup": 4096},
 }
 UPSTREAM_MODULES = {"io": "_pyio"}
 SOURCE_DEPENDENCIES = {"pathlib": ("glob",)}
-# Original urllib.parse uses the Python ipaddress module and its wide integers.
-SOURCE_PREAMBLES = {"urllib.parse": "#:pylib\n# typhon: int=bigint\n"}
+# Original _pyio uses wide seek cookies. Original urllib.parse uses Python ipaddress.
+SOURCE_PREAMBLES = {"io": "# typhon: int=bigint\n", "urllib.parse": "#:pylib\n# typhon: int=bigint\n"}
 PREPARE_MODULES = {"io", "os", "pathlib"}
 TYPHON_CLOCK = """
 from System import GC

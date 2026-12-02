@@ -1,0 +1,32 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import io
+
+class Reader(codecs.StreamReader):
+    def decode(self, data, errors="strict"):
+        return codecs.utf_8_decode(data, errors)
+
+r = Reader(io.BytesIO("a\r\nb\nc\u2028d".encode("utf-8")))
+print("lines", ascii(r.readline()), ascii(r.readline(keepends=False)), ascii(r.readline()),
+      ascii(r.readline()), ascii(r.readline()))
+r2 = Reader(io.BytesIO(b"a\nb\nc\nd"))
+print("buffered", ascii(r2.readline()), ascii(r2.readline()), ascii(r2.read()))
+r3 = Reader(io.BytesIO(b"abcd\r\nz\n"))
+print("sized", ascii(r3.readline(2)), ascii(r3.readline(2)), ascii(r3.readline(2)), ascii(r3.readline()))
+r4 = Reader(io.BytesIO(b"a\r\nb\nc"))
+print("readlines", r4.readlines(1, False))
+r5 = Reader(io.BytesIO(b"x\ny\n"))
+print("iteration", iter(r5) is r5, list(r5))
+r6 = Reader(io.BytesIO(b"a\nb"))
+print("seek", ascii(r6.readline()), r6.seek(0), ascii(r6.read()), r6.tell())
+r7 = Reader(io.BytesIO(b"ok\nx\xff"))
+try:
+    print("firstline", ascii(r7.readline()))
+except UnicodeDecodeError as error:
+    print("firstline error", error.start, error.end, error.reason)
+try:
+    r7.readline()
+except UnicodeDecodeError:
+    print("invalid", "UnicodeDecodeError")

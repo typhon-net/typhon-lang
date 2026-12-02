@@ -1,0 +1,27 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+class Encoder(codecs.IncrementalEncoder):
+    def encode(self, input, final=False):
+        return codecs.utf_8_encode(input, self.errors)[0]
+
+class Decoder(codecs.BufferedIncrementalDecoder):
+    _buffer_decode = codecs.utf_8_decode
+
+enc = Encoder(errors="replace")
+print("encoder", enc.errors, enc.buffer, enc.encode("aé"), enc.getstate(), enc.reset())
+dec = Decoder(errors="strict")
+print("initial", dec.errors, dec.getstate())
+print("partial", dec.decode(b"a\xe2"), dec.getstate())
+saved = dec.getstate()
+print("complete", dec.decode(b"\x82\xac", True), dec.getstate())
+dec.setstate(saved)
+print("restore", dec.decode(b"\x82\xac", True), dec.getstate())
+dec.decode(b"\xc3")
+print("reset", dec.reset(), dec.getstate())
+try:
+    dec.decode(b"\xc3", True)
+except UnicodeDecodeError as error:
+    print("final", error.start, error.end, error.reason, dec.getstate())

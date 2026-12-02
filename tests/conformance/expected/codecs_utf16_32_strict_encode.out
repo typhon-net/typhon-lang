@@ -1,0 +1,54 @@
+utf-16 codecs utf-16 True True 2 3 surrogates not allowed
+'utf-16' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-16 str utf-16 True True 2 3 surrogates not allowed
+'utf-16' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-16 codecs utf-16 True True 1 2 surrogates not allowed
+'utf-16' codec can't encode character '\udc80' in position 1: surrogates not allowed
+utf-16 str utf-16 True True 1 2 surrogates not allowed
+'utf-16' codec can't encode character '\udc80' in position 1: surrogates not allowed
+valid utf-16 True 10
+utf-16-le codecs utf-16-le True True 2 3 surrogates not allowed
+'utf-16-le' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-16-le str utf-16-le True True 2 3 surrogates not allowed
+'utf-16-le' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-16-le codecs utf-16-le True True 1 2 surrogates not allowed
+'utf-16-le' codec can't encode character '\udc80' in position 1: surrogates not allowed
+utf-16-le str utf-16-le True True 1 2 surrogates not allowed
+'utf-16-le' codec can't encode character '\udc80' in position 1: surrogates not allowed
+valid utf-16-le 41003dd800de5a00
+utf-16-be codecs utf-16-be True True 2 3 surrogates not allowed
+'utf-16-be' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-16-be str utf-16-be True True 2 3 surrogates not allowed
+'utf-16-be' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-16-be codecs utf-16-be True True 1 2 surrogates not allowed
+'utf-16-be' codec can't encode character '\udc80' in position 1: surrogates not allowed
+utf-16-be str utf-16-be True True 1 2 surrogates not allowed
+'utf-16-be' codec can't encode character '\udc80' in position 1: surrogates not allowed
+valid utf-16-be 0041d83dde00005a
+utf-32 codecs utf-32 True True 2 3 surrogates not allowed
+'utf-32' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-32 str utf-32 True True 2 3 surrogates not allowed
+'utf-32' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-32 codecs utf-32 True True 1 2 surrogates not allowed
+'utf-32' codec can't encode character '\udc80' in position 1: surrogates not allowed
+utf-32 str utf-32 True True 1 2 surrogates not allowed
+'utf-32' codec can't encode character '\udc80' in position 1: surrogates not allowed
+valid utf-32 True 16
+utf-32-le codecs utf-32-le True True 2 3 surrogates not allowed
+'utf-32-le' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-32-le str utf-32-le True True 2 3 surrogates not allowed
+'utf-32-le' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-32-le codecs utf-32-le True True 1 2 surrogates not allowed
+'utf-32-le' codec can't encode character '\udc80' in position 1: surrogates not allowed
+utf-32-le str utf-32-le True True 1 2 surrogates not allowed
+'utf-32-le' codec can't encode character '\udc80' in position 1: surrogates not allowed
+valid utf-32-le 4100000000f601005a000000
+utf-32-be codecs utf-32-be True True 2 3 surrogates not allowed
+'utf-32-be' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-32-be str utf-32-be True True 2 3 surrogates not allowed
+'utf-32-be' codec can't encode character '\ud800' in position 2: surrogates not allowed
+utf-32-be codecs utf-32-be True True 1 2 surrogates not allowed
+'utf-32-be' codec can't encode character '\udc80' in position 1: surrogates not allowed
+utf-32-be str utf-32-be True True 1 2 surrogates not allowed
+'utf-32-be' codec can't encode character '\udc80' in position 1: surrogates not allowed
+valid utf-32-be 000000410001f6000000005a
