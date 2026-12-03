@@ -1,0 +1,50 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from _codecs_jp import getcodec
+from _multibytecodec import MultibyteStreamReader, MultibyteStreamWriter
+
+cp932_adapter = getcodec("cp932")
+
+
+class Writer(MultibyteStreamWriter):
+    codec = cp932_adapter
+
+    def later_init(self, stream, errors: str):
+        self.stream = stream
+        self.errors = errors
+
+
+class Reader(MultibyteStreamReader):
+    codec = cp932_adapter
+
+    def later_init(self, stream, errors: str):
+        self.stream = stream
+        self.errors = errors
+
+
+output = io.BytesIO()
+writer = Writer(output, errors="replace")
+input_stream = io.BytesIO(b"A")
+reader = Reader(input_stream, errors="replace")
+replacement = io.BytesIO(b"Z")
+
+try:
+    writer.later_init(replacement, "ignore")
+except AttributeError as error:
+    print("writer later init", type(error).__name__, str(error))
+else:
+    print("writer later init accepted")
+print("writer state", writer.stream is output, "stream" in vars(writer), writer.errors)
+
+try:
+    reader.later_init(replacement, "ignore")
+except AttributeError as error:
+    print("reader later init", type(error).__name__, str(error))
+else:
+    print("reader later init accepted")
+print("reader state", reader.stream is input_stream, "stream" in vars(reader), reader.errors)
+
+writer.write("A")
+print("retained streams", output.getvalue(), reader.read(1), replacement.getvalue())

@@ -420,7 +420,33 @@ namespace Typhon.Runtime
         public static HashSet<T> set_or<T>(IEnumerable<T> a, IEnumerable<T> b) { var r = new HashSet<T>(a); r.UnionWith(b); return r; }
         public static HashSet<T> set_and<T>(IEnumerable<T> a, IEnumerable<T> b) { var r = new HashSet<T>(a); r.IntersectWith(b); return r; }
         public static HashSet<T> set_xor<T>(IEnumerable<T> a, IEnumerable<T> b) { var r = new HashSet<T>(a); r.SymmetricExceptWith(b); return r; }
-        public static OrderedDictionary<K, V> dict_or<K, V>(IDictionary<K, V> a, IDictionary<K, V> b) where K : notnull { var r = dict(a); foreach (var kv in b) r[kv.Key] = kv.Value; return r; }
+        public static OrderedDictionary<K, V> dict_or<K, V>(IDictionary<K, V> a, IDictionary<K, V> b) where K : notnull
+        {
+            var result = __newdict<K, V>(a.Count);
+            foreach (var item in a) result[item.Key] = item.Value;
+            foreach (var item in b) result[item.Key] = item.Value;
+            return result;
+        }
+
+        public static OrderedDictionary<K, object?> dict_or_as<K>(object? a, object? b) where K : notnull
+        {
+            if (a is not IDictionary left || b is not IDictionary right)
+                throw new InvalidCastException($"unsupported operand type(s) for |: '{PyTypeName(__type_of(a))}' and '{PyTypeName(__type_of(b))}'");
+            var result = __newdict<K, object?>();
+            foreach (var item in ReadDictItems(left)) result[__key<K>(item.Key)] = item.Value;
+            foreach (var item in ReadDictItems(right)) result[__key<K>(item.Key)] = item.Value;
+            return result;
+        }
+
+        static object DictUnion(IDictionary left, IDictionary right)
+        {
+            // The late-bound generic call requires a common invariant IDictionary<K,V> interface.
+            Type? shape = left.GetType().GetInterfaces().FirstOrDefault(
+                type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+            return shape != null && shape.IsInstanceOfType(right)
+                ? dict_or((dynamic)left, (dynamic)right) : dict_or_as<object>(left, right);
+        }
+
         // late-bound operands: sets use set algebra, everything else binds normally
         public static dynamic sub(dynamic a, dynamic b)
         {
@@ -443,7 +469,9 @@ namespace Typhon.Runtime
         public static dynamic or_(dynamic a, dynamic b) =>
             Typhon.Stdlib.types.UnionType.IsOperand((object?)a) || Typhon.Stdlib.types.UnionType.IsOperand((object?)b)
                 ? __union__((object?)a, (object?)b)
-                : IsSet((object)a) ? SetOp((object)a, (object)b, '|') : a is IDictionary ? dict_or((dynamic)a, (dynamic)b)
+                : IsSet((object)a) ? SetOp((object)a, (object)b, '|')
+                : a is IDictionary left && b is IDictionary right ? DictUnion(left, right)
+                : a is IDictionary ? dict_or((dynamic)a, (dynamic)b)
                 : BitwiseOperand((object?)a, (object?)b) | BitwiseOperand((object?)b, (object?)a);
         public static dynamic and_(dynamic a, dynamic b) => IsSet((object)a) ? SetOp((object)a, (object)b, '&')
             : BitwiseOperand((object?)a, (object?)b) & BitwiseOperand((object?)b, (object?)a);
@@ -563,7 +591,27 @@ namespace Typhon.Runtime
             if (dictionary is IPyMissingKey mapping) return mapping.GetMissingKey(stored!);
             var missing = LookupSourceSpecialMethod(dictionary, "__missing__");
             if (missing.Owner != null) return __invoke(missing.Value, [key]);
-            throw new KeyNotFoundException(repr(key));
+            throw __key_error(key);
+        }
+
+        public static KeyNotFoundException __key_error(object? key)
+        {
+            // Keep the familiar CLR message only where representation cannot run Python code.
+            // Python display for every key uses the raw args tuple instead.
+            string? message = key switch
+            {
+                string text => Quote(text),
+                char character => Quote(character.ToString()),
+                Enum => null,
+                null or bool or double or float or Complex or decimal or BigInteger or
+                    sbyte or byte or short or ushort or int or uint or long or ulong => str(key),
+                PyString text when text.GetType() == typeof(PyString) => Quote(text.Text),
+                PyBytes bytes when bytes.GetType() == typeof(PyBytes) => bytes.__repr__(),
+                _ => null,
+            };
+            var error = message == null ? new KeyNotFoundException() : new KeyNotFoundException(message);
+            PyExc.SetArgs(error, new PyTuple<object?>([key]));
+            return error;
         }
 
         static object? SetDictionaryItem(IDictionary dictionary, object? key, object? value)

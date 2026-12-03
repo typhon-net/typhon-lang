@@ -1,0 +1,12 @@
+public defaults True True True True
+recursive depth 2
+one release 1
+fully released 0
+fresh lock True
+nested handle ['a write 1', 'a flush 3', 'a swapped True 1', 'b flush 2'] True 0
+direct emit ['b write 0', 'b flush 1'] 0
+same stream True [] 0
+emit failure depth 1
+emit released 0
+flush released ['b flush 1'] 0
+swap released ['b flush 2'] True 0

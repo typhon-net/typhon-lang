@@ -1,0 +1,27 @@
+'b7|$a|$$|$&|ab|\n b7|$|$$|$&|b|\n'
+('b7|$a|$$|$&|ab|\n b7|$|$$|$&|b|\n', 2)
+'b7|$a|$$|$&|ab|\n b'
+'ab b'
+'b7|$a|$$|$&|ab|\n b7|$|$$|$&|b|\n'
+'$&${2}$$$1-$&${2}$$$1'
+'-'
+'$&${2}$$$1-$&${2}$$$1'
+[ab/b/$1]
+[ab/b/$1] [b/b/$1]
+[ab/b/$1]😀[b/b/$1]
+[b/b/$1] [ab/b/$1]
+-a-b-
+('ab', 3)
+-a-😀-b
+-a-😀-b-
+a-b-b
+-😀-B
+b'\xff$B7\xffB $B7B'
+(b'\xff$B7\xffB $B7B', 2)
+b'\xff$&\\$ B'
+b'-\xff-B-'
+(b'\xffB', 3)
+template error
+template error
+AB b
+(b'\xffb B', 1)

@@ -1,0 +1,5 @@
+writer later init AttributeError readonly attribute
+writer state True False replace
+reader later init AttributeError readonly attribute
+reader state True False replace
+retained streams b'A' A b'Z'

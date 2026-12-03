@@ -1,0 +1,60 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import logging
+
+
+def changed(record):
+    print("callback", record.msg)
+    return logging.LogRecord(record.name, record.levelno, "unit.py", 1, "changed", (), None)
+
+
+def observe(record):
+    print("observe", record.msg)
+    return True
+
+
+def reject(record):
+    print("reject", record.msg)
+    return False
+
+
+class Both:
+    def __call__(self, record):
+        print("wrong-call", record.msg)
+        return False
+
+    def filter(self, record):
+        print("object-filter", record.msg)
+        return changed(record)
+
+
+class OnlyCallable:
+    def __call__(self, record):
+        print("callable-object", record.msg)
+        return True
+
+
+record = logging.LogRecord("audit.item", logging.INFO, "unit.py", 1, "original", (), None)
+filters = logging.Filterer()
+filters.addFilter(Both())
+filters.addFilter(observe)
+result = filters.filter(record)
+print("replacement", result.msg, record.msg)
+filters.addFilter(reject)
+print("rejected", filters.filter(record))
+filters.removeFilter(reject)
+filters = logging.Filterer()
+filters.addFilter(OnlyCallable())
+print("callable-result", filters.filter(record).msg)
+setattr(observe, "filter", reject)
+filters = logging.Filterer()
+filters.addFilter(observe)
+print("callable-shadow", filters.filter(record))
+
+native = logging.Filter("audit")
+print("native", native.filter(record))
+setattr(native, "filter", reject)
+filters = logging.Filterer()
+filters.addFilter(native)
+print("shadow", filters.filter(record))

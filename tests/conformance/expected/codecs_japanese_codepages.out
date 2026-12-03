@@ -1,0 +1,36 @@
+alias ms-kanji cp932 True
+descriptor 4182a05a 3 True 4
+decode 4182a05a 0x41 0x3042 0x5a
+decode 8160 0xff5e
+decode 8161 0x2225
+decode 8740 0x2460
+decode 8790 0x2252
+decode fa40 0x2170
+decode 80 0x80
+decode 41825a cp932 1 2 illegal multibyte sequence
+decode 4182 cp932 1 2 incomplete multibyte sequence
+encode wave-dash 8160
+encode fullwidth-tilde 8160
+encode small-roman-one eeef
+encode yen-overline cp932 0 1 illegal multibyte sequence
+encode supplementary cp932 1 2 illegal multibyte sequence
+replace True
+ignore AZ
+alias shift-jis shift_jis True
+descriptor 4182a05a 3 True 4
+decode 4182a05a 0x41 0x3042 0x5a
+decode 8160 0x301c
+decode 8161 0x2016
+decode 8740 shift_jis 0 1 illegal multibyte sequence
+decode 8790 shift_jis 0 1 illegal multibyte sequence
+decode fa40 shift_jis 0 1 illegal multibyte sequence
+decode 80 shift_jis 0 1 illegal multibyte sequence
+decode 41825a shift_jis 1 2 illegal multibyte sequence
+decode 4182 shift_jis 1 2 incomplete multibyte sequence
+encode wave-dash 8160
+encode fullwidth-tilde shift_jis 0 1 illegal multibyte sequence
+encode small-roman-one shift_jis 0 1 illegal multibyte sequence
+encode yen-overline 5c7e
+encode supplementary shift_jis 1 2 illegal multibyte sequence
+replace True
+ignore AZ

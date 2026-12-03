@@ -329,8 +329,13 @@ namespace Typhon.Stdlib
                 this.name = name;
                 this.msg = msg;
                 // a single non-empty mapping argument supplies %(key)s values
-                if (args is object?[] a && a.Length == 1 && IsMapping(a[0]) && ((ICollection)a[0]!).Count > 0) args = a[0];
-                this.args = args;
+                object? single = args switch
+                {
+                    object?[] { Length: 1 } packed => packed[0],
+                    ITuple { Length: 1 } tuple => tuple[0],
+                    _ => null,
+                };
+                this.args = single is IDictionary { Count: > 0 } ? single : args;
                 levelname = LevelName(level);
                 levelno = level;
                 this.pathname = pathname;
@@ -354,8 +359,6 @@ namespace Typhon.Stdlib
                 processName = logMultiprocessing ? "MainProcess" : null;
                 process = logProcesses ? Environment.ProcessId : null;
             }
-
-            static bool IsMapping(object? o) => o is IDictionary;
 
             public string getMessage()
             {
@@ -585,9 +588,10 @@ namespace Typhon.Stdlib
                 {
                     object? result = f switch
                     {
-                        Filter flt => flt.filter(record),
-                        Func<LogRecord, object?> fn => fn(record),
-                        _ => ((dynamic)f).filter(record),
+                        Filter flt when flt.GetType() == typeof(Filter) && !PyAttrDict.TryGetExtra(flt, "filter", out _) => flt.filter(record),
+                        Func<LogRecord, object?> fn when !PyAttrDict.TryGetExtra(fn, "filter", out _) => fn(record),
+                        _ when Builtins.hasattr(f, "filter") => Builtins.__invoke((object?)Builtins.getattr(f, "filter"), [record]),
+                        _ => Builtins.__invoke(f, [record]),
                     };
                     if (!Builtins.truthy(result)) return false;
                     if (result is LogRecord replacement) record = replacement;
@@ -603,6 +607,7 @@ namespace Typhon.Stdlib
         {
             public long level;
             public Formatter? formatter;
+            public threading.RLock? @lock;
             string? _name;
             internal bool _closed;
 
@@ -610,6 +615,7 @@ namespace Typhon.Stdlib
             {
                 this.level = level == null ? NOTSET : CheckLevel(level);
                 lock (_lock) _handlerList.Add(new WeakReference<Handler>(this));
+                createLock();
             }
 
             public string? name
@@ -628,9 +634,25 @@ namespace Typhon.Stdlib
 
             public void setLevel(object? level) => this.level = CheckLevel(level);
             public void setFormatter(Formatter? fmt) => formatter = fmt;
-            public void createLock() { }
-            public void acquire() { }
-            public void release() { }
+            public virtual void createLock() => @lock = new threading.RLock();
+            public void acquire() => @lock?.acquire();
+            public void release() => @lock?.release();
+
+            protected HandlerLockScope EnterHandlerLock() => new(@lock ??
+                throw new InvalidCastException("'NoneType' object does not support the context manager protocol"));
+
+            protected readonly struct HandlerLockScope : IDisposable
+            {
+                readonly threading.RLock _gate;
+
+                internal HandlerLockScope(threading.RLock gate)
+                {
+                    _gate = gate;
+                    _gate.acquire();
+                }
+
+                public void Dispose() => _gate.release();
+            }
 
             public virtual string format(LogRecord record) => (formatter ?? _defaultFormatter).format(record);
 
@@ -641,7 +663,8 @@ namespace Typhon.Stdlib
                 var rv = filter(record);
                 if (rv is LogRecord r)
                 {
-                    lock (this) emit(r);
+                    using var held = EnterHandlerLock();
+                    emit(r);
                     return r;
                 }
                 return false;
@@ -688,7 +711,11 @@ namespace Typhon.Stdlib
 
             public virtual object? stream { get => _stream; set => _stream = value; }
 
-            public override void flush() { if (stream != null) PyConsole.Flush(stream); }
+            public override void flush()
+            {
+                using var held = EnterHandlerLock();
+                if (stream != null) PyConsole.Flush(stream);
+            }
 
             public override void emit(LogRecord record)
             {
@@ -708,6 +735,7 @@ namespace Typhon.Stdlib
             {
                 if (ReferenceEquals(stream, _stream)) return null;
                 var old = _stream;
+                using var held = EnterHandlerLock();
                 flush();
                 _stream = stream;
                 return old;
@@ -746,23 +774,29 @@ namespace Typhon.Stdlib
 
             public override void close()
             {
-                lock (this)
+                using var held = EnterHandlerLock();
+                try
                 {
-                    try
+                    if (stream is PyFile f)
                     {
-                        if (stream is PyFile f)
-                        {
-                            try { flush(); }
-                            finally { stream = null; f.close(); }
-                        }
+                        try { flush(); }
+                        finally { stream = null; f.close(); }
                     }
-                    finally { base.close(); }
                 }
+                finally { base.close(); }
             }
 
             public override void emit(LogRecord record)
             {
-                if (stream == null && (mode != "w" || !_closed)) stream = _open();
+                if (stream == null && (mode != "w" || !_closed))
+                {
+                    try { stream = _open(); }
+                    catch (Exception e) when (e is not (IPyBaseException or StackOverflowException))
+                    {
+                        handleError(record, e);
+                        return;
+                    }
+                }
                 if (stream != null) base.emit(record);
             }
 
@@ -772,7 +806,8 @@ namespace Typhon.Stdlib
         /// <summary>Discards records (a library's way of saying "no output unless configured").</summary>
         internal class NullHandler : Handler
         {
-            public NullHandler() : base() { }
+            public NullHandler(object? level = null) : base(level) { }
+            public override void createLock() => @lock = null;
             public override object handle(LogRecord record) => false;
             public override void emit(LogRecord record) { }
         }

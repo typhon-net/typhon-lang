@@ -1,0 +1,54 @@
+#:pylib-source string
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import _string
+import string
+
+
+formatter = string.Formatter()
+for template in (
+    "",
+    "plain",
+    "open{{middle}}close",
+    "pre{item:04d}tail",
+    "{item.value[can:!]}:{0!r:>{width}}:{}",
+    "{item!q}{item!😀}",
+):
+    print(repr(template), list(formatter.parse(template)))
+
+parser = _string.formatter_parser("{x}suffix}")
+print("parser identity", iter(parser) is parser, next(parser))
+try:
+    next(parser)
+except ValueError as error:
+    print("parser error", str(error))
+
+for field in ("", "01", "𝟡[٠]", "root.attr[007][-1][a:b!].tail", "[0]"):
+    first, rest = _string.formatter_field_name_split(field)
+    print(repr(field), repr(first), list(rest))
+
+first, rest = _string.formatter_field_name_split("root.good[0]extra")
+print("split identity", first, iter(rest) is rest, next(rest), next(rest))
+try:
+    next(rest)
+except ValueError as error:
+    print("split error", str(error))
+
+for field in ("root[]", "root[", "root..name"):
+    first, rest = _string.formatter_field_name_split(field)
+    try:
+        next(rest)
+    except ValueError as error:
+        print("field error", repr(field), str(error))
+
+print("get_field", formatter.get_field("lookup[0][word]", (), {"lookup": [{"word": "value"}]}))
+print("format", formatter.format("{{{name!r:>{width}}}} {numbers[1]:04d}", name="x", width=5, numbers=[2, 7]))
+print("builtin", "{{{name!r:>{width}}}} {numbers[1]:04d}".format(name="x", width=5, numbers=[2, 7]))
+
+for field in ("999999999999999999999999", "root[999999999999999999999999]"):
+    try:
+        first, rest = _string.formatter_field_name_split(field)
+        print("large index", first, list(rest))
+    except (ValueError, OverflowError) as error:
+        print("large index error", type(error).__name__, str(error))

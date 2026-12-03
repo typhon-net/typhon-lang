@@ -1,0 +1,49 @@
+import codecs
+
+calls = []
+
+def encode(value, errors="strict"):
+    return value.encode("utf-8", errors), len(value)
+
+def decode(value, errors="strict"):
+    return value.decode("utf-8", errors), len(value)
+
+entry = codecs.CodecInfo(encode, decode, name="typhon_search")
+
+def first(name):
+    calls.append(("first", name))
+    if len(calls) > 16:
+        raise RuntimeError("callback limit")
+    return None
+
+def second(name):
+    calls.append(("second", name))
+    if len(calls) > 16:
+        raise RuntimeError("callback limit")
+    if name == "typhon-search":
+        return entry
+    return None
+
+def miss(name):
+    try:
+        codecs.lookup(name)
+    except LookupError as error:
+        print(str(error))
+
+miss("Typhon Search")
+standard = codecs.lookup("utf-8")
+codecs.register(first)
+codecs.register(second)
+try:
+    miss("Typhon---Search")
+    miss("Typhon---Search")
+    print(codecs.lookup("Typhon-Search") is entry, codecs.lookup("Typhon Search") is entry)
+    print(codecs.encode("Aé", "Typhon Search").hex(), codecs.decode(b"A", "Typhon Search"))
+    codecs.unregister(encode)
+    print(codecs.lookup("Typhon Search") is entry, codecs.lookup("utf-8") is standard, len(calls))
+    codecs.unregister(first)
+    print(codecs.lookup("Typhon Search") is entry, calls)
+finally:
+    codecs.unregister(first)
+    codecs.unregister(second)
+miss("Typhon Search")

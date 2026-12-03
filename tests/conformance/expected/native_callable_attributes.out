@@ -1,0 +1,7 @@
+types True True
+default default strict
+named named ignore
+spread spread replace
+instance ('value', 'ignore')
+function (b'payload', 3, 'strict') ('payload', 2, 'replace')
+replaced ('payload', 1, 'strict') True

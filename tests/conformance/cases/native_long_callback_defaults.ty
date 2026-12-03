@@ -1,0 +1,27 @@
+from itertools import takewhile
+from typing import Any
+
+
+def accept_without_defaults(value: int) -> bool:
+    return value < 100
+
+
+def accept_with_default(value: int, marker: object = None) -> bool:
+    assert marker is None
+    return value < 100
+
+
+def consume(label: str, predicate: Any) -> None:
+    stream: Any = takewhile(predicate, b"abz")
+    first: Any = next(stream)
+    second: Any = next(stream)
+    exhausted = False
+    try:
+        next(stream)
+    except StopIteration:
+        exhausted = True
+    print(label, first == 97, second == 98, exhausted)
+
+
+consume("no default", accept_without_defaults)
+consume("optional default", accept_with_default)

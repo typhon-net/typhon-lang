@@ -1,0 +1,4 @@
+defaults (b'\xef\xbb\xbfabc', 3) ('abc', 3)
+explicit (b'\xef\xbb\xbf\xc3\xa9', 1) ('a�', 2)
+spread (b'\xef\xbb\xbfabc', 3) ('abc', 3)
+factories b'\xef\xbb\xbfok' ok

@@ -293,6 +293,9 @@ namespace Typhon.Compiler.Emit
             return resolver;
         }
 
+        internal string NativeBaseMetadata(Expr basis) =>
+            ResolveBase(basis, out var source, out var metadata) && source == null ? metadata : null;
+
         internal bool HasRuntimeBaseMember(ClassDef definition, string name, bool instanceMethod = false, int depth = 0)
         {
             if (depth > 20) return false;

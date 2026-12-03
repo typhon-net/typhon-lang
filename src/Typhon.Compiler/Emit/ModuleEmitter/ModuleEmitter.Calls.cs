@@ -482,6 +482,12 @@ namespace Typhon.Compiler.Emit
 
         static readonly HashSet<string> SpecialBuiltins = new HashSet<string> { "isinstance", "cast", "type", "slice", "print", "object", "list", "dict", "set", "super" };
 
+        // Python's built-in exception relationships can span several CLR types.
+        bool NeedsPythonExceptionInstanceCheck(NameExpr type) =>
+            !IsShadowed(type.Id) && ExceptionMap.ContainsKey(type.Id) &&
+            (!_m.IsGdScript && CatchMap.TryGetValue(type.Id, out var variants) && variants.Length > 1 ||
+                ProjectHasMultipleBuiltinExceptionBases);
+
         /// <summary>The inference key of a local / self field that started as an empty container, and its kind.</summary>
         string ElementKey(Expr receiver, out char kind)
         {
@@ -587,7 +593,20 @@ namespace Typhon.Compiler.Emit
         }
 
         // A late-bound field may hold a Python class, which is callable even though CLR System.Type is not.
-        bool LateCallableField(AttributeExpr attribute) => InferType(attribute) == "dynamic" && SourceCallableField(attribute);
+        bool LateCallableField(AttributeExpr attribute) =>
+            InferType(attribute) is ("dynamic" or "object" or "object?") && SourceCallableField(attribute);
+
+        bool LateCallableSourceProperty(AttributeExpr attribute)
+        {
+            if (!CouldCallSourceDataAttribute(attribute.Name) || TryTypeExpr(attribute.Target, out _) ||
+                attribute.Target is CallExpr { Func: NameExpr { Id: "super" } } && !IsShadowed("super"))
+                return false;
+            var receiver = attribute.Target is NameExpr { Id: "self" } && HasSelfInScope() ? _cls?.Def :
+                ClassKeyOfType(InferType(attribute.Target), out _) is string key ? ClassDefOfKey(key) : null;
+            return receiver != null && MethodInHierarchy(receiver, attribute.Name) is FunctionDef getter &&
+                HasDecorator(getter.Decorators, "property") &&
+                InferType(attribute) is (null or TypeInference.Pending or "dynamic" or "object" or "object?" or "global::System.Type" or "System.Type");
+        }
 
         bool SourceCallableField(AttributeExpr attribute)
         {
@@ -607,6 +626,29 @@ namespace Typhon.Compiler.Emit
 
         static bool HasLateModuleBinding(ModuleInfo owner, string name) => owner != null &&
             (owner.ConditionalGlobals.Contains(name) || owner.ReboundFunctions.Contains(name) || owner.ReboundClasses.Contains(name));
+
+        // A source global can hold a Type without declaring a CLR class or method with that name.
+        bool ImportedTypeGlobal(Expr value)
+        {
+            if (Ti == null) return false;
+            (ModuleInfo owner, string binding) = value switch
+            {
+                NameExpr name when VisibleImport(name.Id) && !ClassBodyMember(name) &&
+                    _importedFromModules.TryGetValue(name.Id, out var imported) => (imported.Key, imported.Value),
+                AttributeExpr member when DottedName(member.Target) is string prefix && VisibleImport(prefix.Split('.')[0]) &&
+                    ModuleRef(prefix) is ModuleInfo module && !UsesRuntimeProjectMember(module, member.Name) =>
+                    ProjectExport(module, member.Name),
+                _ => default,
+            };
+            return owner != null && binding != null && owner.Globals.Contains(binding) &&
+                Ti.Fields.TryGetValue(TypeInference.ModuleFieldsKey(owner), out var fields) &&
+                fields.TryGetValue(binding, out var type) && type is ("global::System.Type" or "System.Type") &&
+                !HasLateModuleBinding(owner, binding) && !UsesRuntimeProjectMember(owner, binding);
+
+            bool VisibleImport(string name) =>
+                !IsLocal(name) && !_renames.ContainsKey(name) && !_m.Globals.Contains(name) &&
+                !_m.Functions.Contains(name) && !_m.Classes.ContainsKey(name) && !_runtimeProjectBindings.ContainsKey(name);
+        }
 
         bool IsConditionalModuleBinding(Expr value)
         {
@@ -673,6 +715,8 @@ namespace Typhon.Compiler.Emit
                 return InvokeLogicalMethod(fallback, $"(object?){Paren(EmitValue(fallback.Target))}", c.Args);
             if (NativeInstancePositionalOnly(c) is AttributeExpr positionalOnly)
                 return InvokeLogicalMethod(positionalOnly, $"(object?){Paren(EmitValue(positionalOnly.Target))}", c.Args);
+            if (c.Func is AttributeExpr property && LateCallableSourceProperty(property))
+                return InvokeLogicalMethod(property, $"(object?){Paren(EmitValue(property.Target))}", c.Args);
             bool runtimeCodeNamespaces = RuntimeCodeNamespaceCall(c);
             if (Obs != null && runtimeCodeNamespaces) ObserveRuntimeNamespaceArguments(c.Args);
             if (!_m.IsGdScript && ConditionalClassReference(c.Func))
@@ -712,7 +756,8 @@ namespace Typhon.Compiler.Emit
             if (c.Func is AttributeExpr mro && UsesRuntimeClassMro(mro))
                 return InvokeLogicalMethod(mro, $"(object?){Paren(SubclassLookupReceiver(mro.Target))}", c.Args);
             if (c.Func is AttributeExpr member && (UsesRuntimeIteratorMember(member) ||
-                IsRuntimeObjectAttribute(member) || IsRuntimeModuleAttribute(member) || UsesBuiltinStringComparison(member)))
+                IsRuntimeObjectAttribute(member) || IsRuntimeModuleAttribute(member) ||
+                IsNativeCallableAttribute(member) || UsesBuiltinStringComparison(member)))
                 return InvokeLogicalMethod(member, $"(object?){Paren(EmitValue(member.Target))}", c.Args);
             if (StdlibModuleOf(c, out string chainName) == "Typhon.Stdlib.itertools" && chainName == "chain" &&
                 c.Args.All(a => a.Name == null && !a.Star && !a.DoubleStar))
@@ -874,16 +919,16 @@ namespace Typhon.Compiler.Emit
             var typhonTarget = CallTarget(c, out _);
             bool typedFunctionArgs = typhonTarget != null && TypedCall(typhonTarget, c.Args);
             var overloads = DotNetOverloads(c);
+            // Python runtime APIs may offer a delegate convenience overload alongside
+            // their object overload. Preserve the Python function's identity in that case.
+            if (ManagedCallableObjectArgument(c, overloads) is string callableArgument)
+                return $"{func}({callableArgument})";
             // which parameters take functions: the .NET overloads, or a builtin's (print(f), str(f) take the function object)
             var shapes = overloads ?? (c.Func is NameExpr bfn && !IsShadowed(bfn.Id) && c.Args.Any(x => x.Value is NameExpr or AttributeExpr or LambdaExpr)
                 ? _r.GetMembers("Typhon.Runtime.Builtins", bfn.Id).Where(m => m.IsMethod && m.IsStatic).ToList() : null);
-            // A qualified source re-export can emit a static native method without a CLR receiver in the source.
             if ((shapes == null || shapes.Count == 0) && c.Func is AttributeExpr reExport &&
-                DottedName(reExport.Target) is string sourceName && ModuleRef(sourceName) is ModuleInfo source &&
-                !UsesRuntimeProjectMember(source, reExport.Name) &&
-                RuntimeReExport(source, reExport.Name) is var export && export.Module != null &&
-                StdlibType(export.Module) is string exportMetadata)
-                shapes = _r.GetMembers(exportMetadata, export.Member).Where(member => member.IsMethod && member.IsStatic).ToList();
+                NativeReExportMethods(reExport) is { } reExportMethods)
+                shapes = reExportMethods;
             if ((shapes == null || shapes.Count == 0) && c.Func is AttributeExpr extension &&
                 RuntimeExtensionMethods.Contains(extension.Name) && IsPythonContainer(InferType(extension.Target)))
                 shapes = _r.GetMembers("Typhon.Runtime.Builtins", extension.Name)
@@ -911,6 +956,29 @@ namespace Typhon.Compiler.Emit
                 ? ParamTypeOf(c, i, name) : AnnotatedParamType(nestedDefinition, i, name);
             bool nativeModuleCall = _big && overloads != null && StdlibModuleOf(c, out _) != null;
             return $"{func}({EmitArgs(c.Args, iterableAt: iterableAt, overloads: overloads, targetTypedAt: typedAt, dynamicCall: dynamicCall, typedKeywords: name => TypedKeyword(c, name), paramTypeAt: ArgumentType, typedFunctionArgs: typedFunctionArgs, functionShapes: shapes, typhonCallee: TyphonCallee(c, out _) != null || nestedDefinition != null, runtimeCodeNamespaces: runtimeCodeNamespaces, staticMixedArguments: staticMixedArguments, nativeModuleCall: nativeModuleCall)})";
+        }
+
+        // Only a single direct, non-generic instance argument is handled here. External
+        // .NET APIs and delegate-only runtime APIs retain their existing conversion path.
+        string ManagedCallableObjectArgument(CallExpr call, IReadOnlyList<Semantics.MemberSig> overloads)
+        {
+            if (_m.IsGdScript || overloads == null || call.Args.Count != 1 ||
+                call.Func is not AttributeExpr member || call.Args[0] is not Arg argument ||
+                argument.Star || argument.DoubleStar || argument.Value is not NameExpr name ||
+                DotNetMeta(InferType(member.Target)) is not string metadata || !IsNativePythonClass(metadata)) return null;
+            int positional = argument.Name == null ? 1 : 0;
+            var named = argument.Name == null ? new List<string>() : new List<string> { argument.Name };
+            var candidates = overloads.Where(method => method.IsMethod && !method.IsStatic &&
+                (method.TypeParams == null || method.TypeParams.Count == 0) && method.Parameters.Count == 1 &&
+                !method.Parameters[0].IsParams && !method.Parameters[0].IsPackedArguments &&
+                Applicable(method, positional, named)).ToList();
+            if (!candidates.Any(method => method.Parameters[0].GenericType == "object" &&
+                                          method.Parameters[0].Fit == Semantics.LongFit.Accepts) ||
+                !candidates.Any(method => method.Parameters[0].TakesFunction)) return null;
+            string callable = FunctionValue(name, typed: false) ?? LocalFunctionObject(name.Id);
+            if (callable == null) return null;
+            string keyword = argument.Name == null ? "" : Esc(argument.Name) + ": ";
+            return keyword + "(object?)" + Paren(callable);
         }
 
         string SourceVoidValueCall(CallExpr call)
@@ -948,6 +1016,20 @@ namespace Typhon.Compiler.Emit
             string receiver = implicitSuper ? ImplicitSuperObject() :
                 classType != null ? $"typeof({classType})" : $"(object?){Paren(EmitExpr(member.Target))}";
             return InvokeLogicalMethod(member, receiver, call.Args);
+        }
+
+        bool IsNativeCallableAttribute(AttributeExpr member)
+        {
+            if (_m.IsGdScript || member.Target is CallExpr { Func: NameExpr { Id: "super" } } ||
+                DotNetStaticMeta(member.Target) != null ||
+                DotNetMeta(InferType(member.Target)) is not string metadata || !IsNativePythonClass(metadata))
+                return false;
+
+            // An untyped native data member holds a Python value. Look up that
+            // value before dispatch, just as for a source field holding a callable.
+            var slot = _r.GetMembers(metadata, member.Name).FirstOrDefault();
+            return slot is { IsMethod: false, IsStatic: false } &&
+                (slot.ReturnsDynamic || slot.Type is "object" or "object?");
         }
 
         AttributeExpr NativeVoidInstanceCall(CallExpr call)
@@ -1218,8 +1300,7 @@ namespace Typhon.Compiler.Emit
                         string Is(Expr t)
                         {
                             string mt = MapType(t, c);
-                            if (t is NameExpr exception && ExceptionMap.ContainsKey(exception.Id) &&
-                                !IsShadowed(exception.Id) && ProjectHasMultipleBuiltinExceptionBases)
+                            if (t is NameExpr exception && NeedsPythonExceptionInstanceCheck(exception))
                                 return $"global::Typhon.Stdlib.builtins.isinstance((object?){Paren(v)}, typeof({mt}))";
                             if (mt == "dynamic" && DottedName(t) is string lateClass &&
                                 TryResolveType(lateClass, 0, out var lateMeta, out _) && lateMeta != null)
@@ -1866,7 +1947,8 @@ namespace Typhon.Compiler.Emit
                     unpacks && UsesRuntimeSelfAttribute(attribute)) ||
                 InferType(c.Func) is "global::System.Type" or "System.Type" ||
                 DotNetMeta(InferType(c.Func)) is string nativeCallable &&
-                _r.GetMembers(nativeCallable, "__call__").Any(method => method.IsMethod && !method.IsStatic) && !TryTypeExpr(c.Func, out _);
+                _r.GetMembers(nativeCallable, "__call__").Any(method => method.IsMethod && !method.IsStatic) && !TryTypeExpr(c.Func, out _) ||
+                ImportedTypeGlobal(c.Func);
             bool typedGenericConstructor = IsBuiltinGenericAlias(c.Func) && TryTypeExpr(c.Func, out _);
             if (!typedGenericConstructor && (runtimeCallable || !(c.Func is AttributeExpr)) &&
                 (runtimeCallable || c.Func is LambdaExpr || unpacks || c.Func is NameExpr || c.Func is SubscriptExpr || c.Func is CallExpr) &&
@@ -2174,6 +2256,7 @@ namespace Typhon.Compiler.Emit
 
         HashSet<string> _packedMethodNames;
         HashSet<string> _sourceMethodNames;
+        HashSet<string> _sourceDataAttributeNames;
         bool _hasSourceMetaclasses;
 
         bool HasCrossedInferredMethodParameters(AttributeExpr member, List<Arg> arguments)
@@ -2220,30 +2303,66 @@ namespace Typhon.Compiler.Emit
             return false;
         }
 
+        void CollectLatePythonMembers()
+        {
+            if (_packedMethodNames != null) return;
+            _packedMethodNames = new HashSet<string>();
+            _sourceMethodNames = new HashSet<string>();
+            _sourceDataAttributeNames = new HashSet<string>();
+            foreach (var cls in AllClasses())
+            {
+                _hasSourceMetaclasses |= IsUserMetaclass(cls);
+                _sourceDataAttributeNames.UnionWith(CollectImplicitFields(cls).Keys);
+                _sourceDataAttributeNames.UnionWith(LiteralSlotNames(cls));
+                foreach (var definition in cls.Body.OfType<FunctionDef>())
+                {
+                    if (NeedsPackedVarArgs(definition)) _packedMethodNames.Add(definition.Name);
+                    if (HasDecorator(definition.Decorators, "property") || IsCachedProperty(definition))
+                        _sourceDataAttributeNames.Add(definition.Name);
+                    _sourceMethodNames.Add(definition.Name);
+                }
+            }
+        }
+
+        bool CouldCallSourceDataAttribute(string name)
+        {
+            if (_m.IsGdScript) return false;
+            CollectLatePythonMembers();
+            return _sourceDataAttributeNames.Contains(name);
+        }
+
+        bool IsQualifiedProjectCall(AttributeExpr member)
+        {
+            if (DottedName(member.Target) is not string module) return false;
+            string root = module.Split('.')[0];
+            return !IsShadowed(root) && !_renames.ContainsKey(root) && !_runtimeProjectBindings.ContainsKey(root) &&
+                !_m.ConditionalImportBindings.Contains(root) && !_m.RebindsUnknownGlobals &&
+                (_moduleAliases.ContainsKey(module) || _moduleAliases.ContainsKey(root)) &&
+                ProjectModuleMember(module + "." + member.Name) != null;
+        }
+
         string LatePythonMethodCall(CallExpr call)
         {
             if (_m.IsGdScript || call.Func is not AttributeExpr method || !LatePythonMethodReceiver(method.Target) ||
                 call.Args.Any(a => a.Star || a.DoubleStar)) return null;
+            // Let EmitAttribute resolve descriptors that already have Python lookup.
+            if (UsesExceptionAttribute(method) || UsesObjectDescriptorLookup(method) || UsesClassOrStateAttributeLookup(method))
+                return null;
+            // A qualified source export already has module-member lowering.
+            if (IsQualifiedProjectCall(method)) return null;
 
-            if (_packedMethodNames == null)
-            {
-                _packedMethodNames = new HashSet<string>();
-                _sourceMethodNames = new HashSet<string>();
-                foreach (var cls in AllClasses())
-                {
-                    _hasSourceMetaclasses |= IsUserMetaclass(cls);
-                    foreach (var definition in cls.Body.OfType<FunctionDef>())
-                    {
-                        if (NeedsPackedVarArgs(definition)) _packedMethodNames.Add(definition.Name);
-                        _sourceMethodNames.Add(definition.Name);
-                    }
-                }
-            }
+            CollectLatePythonMembers();
             bool packedMethod = _packedMethodNames.Contains(method.Name);
             bool sourceMethod = _sourceMethodNames.Contains(method.Name);
             // A Python class value also exposes ordinary instance methods as unbound callables.
             bool classMethod = method.Name == "__init__" || sourceMethod || ClassDefaultReceiver(method.Target);
-            if (!packedMethod && !classMethod && !_hasSourceMetaclasses) return null;
+            bool dataAttribute = _sourceDataAttributeNames.Contains(method.Name);
+            // A late receiver can also be one of Typhon's native Python objects.
+            // Only its object-valued data slots need Python callable dispatch.
+            bool nativeDataAttribute = InferType(method.Target) is "dynamic" or "object" or "object?" ||
+                method.Target is CallExpr && IsUnknownType(InferType(method.Target));
+            if (NativeClrComprehensionParameter(method.Target, call)) nativeDataAttribute = false;
+            if (!packedMethod && !classMethod && !_hasSourceMetaclasses && !dataAttribute && !nativeDataAttribute) return null;
 
             string receiver = $"(object?){Paren(EmitExpr(method.Target))}";
             string temporary = NewTmp("pythonReceiver");
@@ -2255,6 +2374,8 @@ namespace Typhon.Compiler.Emit
                 checks.Add($"{temporary} is global::System.Type {type} && global::Typhon.Runtime.PyMetaclasses.Namespace({type}) != null");
             }
             if (packedMethod) checks.Add($"{Rt("__has_packed_method")}({temporary}, {CsString(method.Name)})");
+            if (dataAttribute) checks.Add($"{Rt("__uses_python_data_attribute")}({temporary}, {CsString(method.Name)})");
+            if (nativeDataAttribute) checks.Add($"{Rt("__uses_native_python_data_attribute")}({temporary}, {CsString(method.Name)})");
             // A late-bound Python method must return None when its implementation is CLR void.
             if (sourceMethod && _statementCall != call)
                 checks.Add($"{Rt("__uses_python_void_method")}({temporary}, {CsString(method.Name)})");

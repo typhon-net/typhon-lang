@@ -1,0 +1,8 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+left: dict[str, int] = {"first": 1, "overlap": 2}
+right: dict[str, str] = {"overlap": "right", "new": "added"}
+merged = left | right
+print(merged)
+print(left, right)

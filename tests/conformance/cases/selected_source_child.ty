@@ -1,0 +1,10 @@
+#:pylib-source unittest
+import unittest.case as subject
+from unittest.case import TestCase as Base
+
+class Child(Base):
+    def runTest(self):
+        return None
+
+print("source", subject.__file__ is not None, subject.__file__.replace("\\", "/").endswith("/unittest/case.py"))
+print("identity", Base is subject.TestCase, isinstance(Child(), Base), Child()._testMethodName)

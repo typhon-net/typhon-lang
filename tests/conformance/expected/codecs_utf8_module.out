@@ -1,0 +1,7 @@
+identity True True True True True True True
+factories True True True True
+bases True True True True
+functions (b'caf\xc3\xa9', 4) ('café', 5)
+incremental b'caf\xc3\xa9'  é
+write None 636166c3a9
+read 'caf\xe9' True

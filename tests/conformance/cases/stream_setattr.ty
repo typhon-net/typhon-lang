@@ -1,0 +1,40 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from _codecs_jp import getcodec
+from _multibytecodec import MultibyteStreamReader, MultibyteStreamWriter
+
+cp932_adapter = getcodec("cp932")
+
+
+class Writer(MultibyteStreamWriter):
+    codec = cp932_adapter
+
+
+class Reader(MultibyteStreamReader):
+    codec = cp932_adapter
+
+
+def attempt(label, instance, original, replacement):
+    try:
+        setattr(instance, "stream", replacement)
+    except AttributeError as error:
+        print(label, type(error).__name__, str(error))
+    else:
+        print(label, "accepted")
+    print("state", getattr(instance, "stream") is original, "stream" in vars(instance), instance.errors)
+    setattr(instance, "errors", "ignore")
+    print("writable", instance.errors)
+
+
+output = io.BytesIO()
+writer = Writer(output, errors="replace")
+input_stream = io.BytesIO(b"A")
+reader = Reader(input_stream, errors="replace")
+replacement = io.BytesIO(b"Z")
+
+attempt("writer setattr", writer, output, replacement)
+attempt("reader setattr", reader, input_stream, replacement)
+writer.write("A")
+print("retained streams", output.getvalue(), reader.read(1), replacement.getvalue())

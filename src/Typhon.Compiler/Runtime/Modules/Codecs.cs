@@ -11,13 +11,77 @@ namespace Typhon.Stdlib
     using System.Collections.Concurrent;
     using System.Globalization;
     using System.IO;
+    using System.Runtime.CompilerServices;
     using System.Text;
     using Typhon.Runtime;
 
     internal static partial class codecs
     {
-        static readonly ConcurrentDictionary<string, CodecInfo> LookupCache = new(StringComparer.Ordinal);
+        readonly struct RegistryEntry(object visible, CodecInfo? native)
+        {
+            internal readonly object Visible = visible;
+            internal readonly CodecInfo? Native = native;
+            internal static RegistryEntry Managed(CodecInfo value) => new(value, value);
+        }
+
+        sealed class SearchRegistry(object[] functions, ConcurrentDictionary<string, RegistryEntry>? cache = null)
+        {
+            internal readonly object[] Functions = functions;
+            internal readonly ConcurrentDictionary<string, RegistryEntry> Cache = cache ?? new(StringComparer.Ordinal);
+        }
+
+        sealed class ProgramRegistry
+        {
+            internal readonly object SearchGate = new();
+            internal volatile SearchRegistry Search = new([]);
+            internal Func<object>? Utf8Provider;
+        }
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<System.Reflection.Assembly, ProgramRegistry> ProgramRegistries = new();
+        static readonly System.Threading.AsyncLocal<ProgramRegistry?> CurrentProgram = new();
+        static readonly ProgramRegistry DefaultProgram = new();
+        static ProgramRegistry? EmbeddedProgram;
+        static ProgramRegistry Registry => CurrentProgram.Value ?? EmbeddedProgram ?? DefaultProgram;
+
+        internal static void RegisterSourceUtf8(System.Reflection.Assembly assembly, Func<object> provider)
+        {
+            var registry = ProgramRegistries.GetValue(assembly, static _ => new ProgramRegistry());
+            registry.Utf8Provider = provider;
+            // Embedded libraries can be called without a generated Main.
+            if (assembly == typeof(codecs).Assembly) EmbeddedProgram = registry;
+        }
+
+        internal static IDisposable EnterProgram(System.Reflection.Assembly assembly)
+        {
+            var previous = CurrentProgram.Value;
+            CurrentProgram.Value = ProgramRegistries.GetValue(assembly, static _ => new ProgramRegistry());
+            return new ProgramScope(previous);
+        }
+
+        sealed class ProgramScope(ProgramRegistry? previous) : IDisposable
+        {
+            public void Dispose() => CurrentProgram.Value = previous;
+        }
+
+        static RegistryEntry Utf8Descriptor()
+        {
+            var provider = Registry.Utf8Provider;
+            if (provider == null) return RegistryEntry.Managed(encodings.utf_8.CreateDescriptor("utf-8"));
+            object descriptor = provider();
+            if (descriptor is CodecInfo native)
+            {
+                native.SetNativeIdentifier("utf-8");
+                return RegistryEntry.Managed(native);
+            }
+            // Source codecs supplies its own CodecInfo. Keep that actual object
+            // public; the independent native descriptor only serves typed paths.
+            return new RegistryEntry(descriptor, new CodecInfo("utf-8"));
+        }
         static readonly SearchValues<char> RegistryKeyChanges = SearchValues.Create(" ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        static readonly SearchValues<char> StandardKeyCharacters = SearchValues.Create("abcdefghijklmnopqrstuvwxyz0123456789._");
+        const int CachedNameLengthLimit = 64;
+
+        [ThreadStatic] static (string Input, string Key)? _lastNormalizedName;
 
         public static readonly PyBytes BOM_UTF8 = new([0xef, 0xbb, 0xbf]);
         public static readonly PyBytes BOM_UTF16_LE = new([0xff, 0xfe]);
@@ -31,20 +95,108 @@ namespace Typhon.Stdlib
         public static readonly PyBytes BOM_BE = BOM_UTF16_BE, BOM32_BE = BOM_UTF16_BE;
         public static readonly PyBytes BOM64_LE = BOM_UTF32_LE, BOM64_BE = BOM_UTF32_BE;
 
-        public static PyBytes encode(string obj, string encoding = "utf-8", string errors = "strict") =>
-            lookup(encoding).EncodeValue(obj, errors);
+        public static PyBytes encode(string obj, string encoding = "utf-8", string errors = "strict")
+        {
+            var entry = LookupEntry(encoding);
+            return entry.Native?.EncodeValue(obj, errors) ?? InvokeRegisteredCodec<PyBytes>(entry, 0, obj, errors, "encoder");
+        }
 
-        public static string decode(object obj, string encoding = "utf-8", string errors = "strict") =>
-            lookup(encoding).decode(obj, errors).Item1;
+        public static string decode(object obj, string encoding = "utf-8", string errors = "strict")
+        {
+            var entry = LookupEntry(encoding);
+            return entry.Native is CodecInfo native ? native.DecodeValue(obj, errors).Item1
+                : InvokeRegisteredCodec<string>(entry, 1, obj, errors, "decoder");
+        }
 
-        public static CodecInfo lookup(string encoding) =>
-            LookupCache.GetOrAdd(RegistryKey(encoding), static (key, requested) => ResolveCodec(key, requested), encoding);
+        static T InvokeRegisteredCodec<T>(RegistryEntry entry, int slot, object input, string errors, string operation)
+        {
+            var descriptor = (ITuple)entry.Visible;
+            if ((object?)Builtins.__invoke(descriptor[slot], [input, errors]) is not ITuple { Length: 2 } result)
+                throw new InvalidCastException($"codec {operation} must return a tuple (object, integer)");
+            return result[0] is T value ? value :
+                throw new InvalidCastException($"registered codec {operation} result does not match the typed codec API");
+        }
 
-        public static IncrementalDecoderFactory getincrementaldecoder(string encoding) =>
-            lookup(encoding).incrementaldecoder ?? throw new LookupError(encoding);
+        static RegistryEntry LookupEntry(string encoding)
+        {
+            SearchRegistry search = Registry.Search;
+            string key = RegistryKey(encoding);
+            if (search.Functions.Length == 0)
+                return search.Cache.GetOrAdd(key, static (normalized, requested) => ResolveCodec(normalized, requested, []), encoding);
+            if (search.Cache.TryGetValue(key, out var cached)) return cached;
 
-        public static IncrementalEncoderFactory getincrementalencoder(string encoding) =>
-            lookup(encoding).incrementalencoder ?? throw new LookupError(encoding);
+            // Invoke application callbacks outside the mutation lock. A lookup started before
+            // unregister can finish on the old snapshot without populating the new cache.
+            return search.Cache.GetOrAdd(key, ResolveCodec(key, encoding, search.Functions));
+        }
+
+        public static void register([PyPositionalOnly] object? search_function)
+        {
+            if (!Builtins.callable(search_function)) throw new InvalidCastException("argument must be callable");
+            ProgramRegistry program = Registry;
+            lock (program.SearchGate)
+            {
+                var previous = program.Search;
+                program.Search = new SearchRegistry([.. previous.Functions, search_function!], previous.Cache);
+            }
+        }
+
+        public static void unregister([PyPositionalOnly] object? search_function)
+        {
+            ProgramRegistry program = Registry;
+            lock (program.SearchGate)
+            {
+                var functions = program.Search.Functions;
+                int index = Array.FindIndex(functions, function => ReferenceEquals(function, search_function));
+                if (index >= 0)
+                    program.Search = new SearchRegistry([.. functions.AsSpan(0, index), .. functions.AsSpan(index + 1)]);
+            }
+        }
+
+        public static dynamic lookup(string encoding) => LookupEntry(encoding).Visible;
+
+        public static dynamic getincrementaldecoder(string encoding) =>
+            IncrementalDecoderSlot(LookupEntry(encoding), encoding);
+
+        static object IncrementalDecoderSlot(RegistryEntry entry, string encoding) =>
+            (entry.Visible is CodecInfo info ? (object?)info.incrementaldecoder :
+                (object?)Builtins.getattr(entry.Visible, "incrementaldecoder")) ?? throw new LookupError(encoding);
+
+        public static dynamic getincrementalencoder(string encoding) =>
+            IncrementalEncoderSlot(LookupEntry(encoding), encoding);
+
+        static object IncrementalEncoderSlot(RegistryEntry entry, string encoding) =>
+            (entry.Visible is CodecInfo info ? (object?)info.incrementalencoder :
+                (object?)Builtins.getattr(entry.Visible, "incrementalencoder")) ?? throw new LookupError(encoding);
+
+        public static dynamic? getreader(string encoding)
+        {
+            object visible = LookupEntry(encoding).Visible;
+            return visible is CodecInfo info ? (object?)info.streamreader : (object?)Builtins.getattr(visible, "streamreader");
+        }
+
+        public static dynamic? getwriter(string encoding)
+        {
+            object visible = LookupEntry(encoding).Visible;
+            return visible is CodecInfo info ? (object?)info.streamwriter : (object?)Builtins.getattr(visible, "streamwriter");
+        }
+
+        // Only the original Unicode slot is equivalent to the typed implementation.
+        static IncrementalDecoderFactory? NativeIncrementalDecoder(RegistryEntry entry, object visibleSlot)
+        {
+            var factory = entry.Native?.StandardIncrementalDecoder;
+            return ReferenceEquals(visibleSlot, factory) ||
+                (ReferenceEquals(factory, Utf8DecoderFactory) &&
+                    ReferenceEquals(visibleSlot, typeof(encodings.utf_8.IncrementalDecoder))) ? factory : null;
+        }
+
+        static IncrementalEncoderFactory? NativeIncrementalEncoder(RegistryEntry entry, object visibleSlot)
+        {
+            var factory = entry.Native?.StandardIncrementalEncoder;
+            return ReferenceEquals(visibleSlot, factory) ||
+                (ReferenceEquals(factory, Utf8EncoderFactory) &&
+                    ReferenceEquals(visibleSlot, typeof(encodings.utf_8.IncrementalEncoder))) ? factory : null;
+        }
 
         static string RegistryKey(string encoding)
         {
@@ -64,26 +216,36 @@ namespace Typhon.Stdlib
             });
         }
 
-        static CodecInfo ResolveCodec(string key, string requested)
+        static RegistryEntry ResolveCodec(string key, string requested, object[] searches)
         {
             if (requested.Contains('\0')) throw new ArgumentException("embedded null character");
 
             // The registry key preserves underscores and repeated punctuation. Only the standard
             // search normalizes those spellings when it resolves a module through the alias table.
-            string normalized = encodings.normalize_encoding(key);
-            var aliases = encodings.aliases_.aliases;
-            if ((aliases.TryGetValue(normalized, out var alias) ||
-                 (normalized.Contains('.') && aliases.TryGetValue(normalized.Replace('.', '_'), out alias))) &&
-                StandardCodec(alias) is CodecInfo aliased)
+            encodings.WarnIfNonAsciiEncodingName(key);
+            string normalized = StandardSearchKey(key);
+            if (StandardAlias(normalized) is string alias && StandardCodec(alias) is RegistryEntry aliased)
                 return aliased;
-            if (StandardCodec(normalized) is CodecInfo standard) return standard;
+            if (StandardCodec(normalized) is RegistryEntry standard) return standard;
+
+            foreach (object search in searches)
+            {
+                object? result = Builtins.__invoke(search, [key]);
+                if (result == null) continue;
+                if (result is not ITuple { Length: 4 })
+                    throw new InvalidCastException("codec search functions must return 4-tuples");
+                return new RegistryEntry(result, null);
+            }
 
             try
             {
-                if (IsIdna(requested)) return new CodecInfo("idna");
+                if (IsIdna(requested)) return RegistryEntry.Managed(new CodecInfo("idna"));
                 string fallback = requested.Trim().ToLowerInvariant().Replace('_', '-').Replace(' ', '-');
                 var codec = ByteOps.EncodingOf(fallback, "strict");
-                return new CodecInfo(codec.WebName == "us-ascii" ? "ascii" : codec.WebName);
+                // A provider-only name still selects its framework encoding even when its
+                // WebName is also the name of a managed Python codec.
+                if (codec.CodePage == 932) return RegistryEntry.Managed(new CodecInfo(codec.WebName, fallback));
+                return RegistryEntry.Managed(new CodecInfo(codec.WebName == "us-ascii" ? "ascii" : codec.WebName));
             }
             catch (Exception error) when (error is ArgumentException or NotSupportedException)
             {
@@ -91,35 +253,131 @@ namespace Typhon.Stdlib
             }
         }
 
-        // Only expose standard aliases for codecs with an existing backing implementation.
-        static CodecInfo? StandardCodec(string module) => module switch
+        static string StandardSearchKey(string name)
         {
-            "ascii" => new CodecInfo("ascii"),
-            "cp437" => new CodecInfo("cp437"),
-            "cp1252" => new CodecInfo("cp1252"),
-            "idna" => new CodecInfo("idna"),
-            "latin_1" => new CodecInfo("iso8859-1", "latin-1"),
-            "raw_unicode_escape" => new CodecInfo("raw-unicode-escape"),
-            "utf_8" => new CodecInfo("utf-8"),
-            "utf_8_sig" => new CodecInfo("utf-8-sig"),
-            "utf_16" => new CodecInfo("utf-16"),
-            "utf_16_le" => new CodecInfo("utf-16-le"),
-            "utf_16_be" => new CodecInfo("utf-16-be"),
-            "utf_32" => new CodecInfo("utf-32"),
-            "utf_32_le" => new CodecInfo("utf-32-le"),
-            "utf_32_be" => new CodecInfo("utf-32-be"),
+            if (_lastNormalizedName is { } cached && name == cached.Input) return cached.Key;
+
+            var characters = name.AsSpan();
+            if (characters.IsEmpty || (characters[0] != '_' && characters[^1] != '_' &&
+                !characters.ContainsAnyExcept(StandardKeyCharacters) && !characters.Contains("__", StringComparison.Ordinal)))
+                return name;
+
+            string key = encodings.NormalizeEncodingKey(RegistryKey(name));
+            // Retain one short spelling and its deterministic normalization per thread.
+            if (name.Length <= CachedNameLengthLimit) _lastNormalizedName = (name, key);
+            return key;
+        }
+
+        static string? StandardAlias(string normalized)
+        {
+            var aliases = encodings.aliases_.aliases;
+            return (aliases.TryGetValue(normalized, out var alias) ||
+                    (normalized.Contains('.') && aliases.TryGetValue(normalized.Replace('.', '_'), out alias)))
+                ? alias : null;
+        }
+
+        internal static JapaneseCodePage? ResolveJapaneseCodec(string encoding)
+        {
+            if (encoding.Contains('\0')) return null;
+            string normalized = StandardSearchKey(encoding);
+            var codec = (StandardAlias(normalized) ?? normalized) switch
+            {
+                "cp932" => JapaneseCodePage.Cp932,
+                "shift_jis" => JapaneseCodePage.ShiftJis,
+                _ => null,
+            };
+            if (codec != null) encodings.WarnIfNonAsciiEncodingName(encoding);
+            return codec;
+        }
+
+        // Only expose standard aliases for codecs with an existing backing implementation.
+        static RegistryEntry? StandardCodec(string module) => module switch
+        {
+            "ascii" => RegistryEntry.Managed(new CodecInfo("ascii")),
+            "cp437" => RegistryEntry.Managed(new CodecInfo("cp437")),
+            "cp1252" => RegistryEntry.Managed(new CodecInfo("cp1252")),
+            "cp932" => RegistryEntry.Managed(new CodecInfo("cp932")
+            {
+                incrementalencoder = typeof(JapaneseIncrementalFactories.Cp932.IncrementalEncoder),
+                incrementaldecoder = typeof(JapaneseIncrementalFactories.Cp932.IncrementalDecoder),
+            }),
+            "shift_jis" => RegistryEntry.Managed(new CodecInfo("shift_jis")
+            {
+                incrementalencoder = typeof(JapaneseIncrementalFactories.ShiftJis.IncrementalEncoder),
+                incrementaldecoder = typeof(JapaneseIncrementalFactories.ShiftJis.IncrementalDecoder),
+            }),
+            "idna" => RegistryEntry.Managed(new CodecInfo("idna")),
+            "latin_1" => RegistryEntry.Managed(new CodecInfo("iso8859-1", "latin-1")),
+            "raw_unicode_escape" => RegistryEntry.Managed(new CodecInfo("raw-unicode-escape")),
+            "utf_8" => Utf8Descriptor(),
+            "utf_8_sig" => RegistryEntry.Managed(new CodecInfo("utf-8-sig")),
+            "utf_16" => RegistryEntry.Managed(new CodecInfo("utf-16")),
+            "utf_16_le" => RegistryEntry.Managed(new CodecInfo("utf-16-le")),
+            "utf_16_be" => RegistryEntry.Managed(new CodecInfo("utf-16-be")),
+            "utf_32" => RegistryEntry.Managed(new CodecInfo("utf-32")),
+            "utf_32_le" => RegistryEntry.Managed(new CodecInfo("utf-32-le")),
+            "utf_32_be" => RegistryEntry.Managed(new CodecInfo("utf-32-be")),
             _ => null,
         };
 
-        internal sealed class CodecInfo(string publicName, string? backend = null)
+        internal sealed class CodecInfo : PyTupleSubclass
         {
-            readonly string _identifier = backend ?? publicName;
+            string? _identifier;
+            string? _standardName;
 
-            // All descriptors constructed here represent text encodings.
-            public bool _is_text_encoding = true;
+            internal void SetNativeIdentifier(string identifier)
+            {
+                _standardName = identifier;
+                _identifier = identifier;
+            }
 
-            public string name => publicName;
-            public IncrementalEncoderFactory? incrementalencoder => publicName switch
+            // Values passed by Python are preserved exactly; the tuple storage and
+            // these writable attributes deliberately have independent lifetimes.
+            public dynamic? encode, decode, streamreader, streamwriter;
+            public dynamic? incrementalencoder, incrementaldecoder, name, _is_text_encoding;
+
+            public CodecInfo(object? encode, object? decode, object? streamreader = null,
+                object? streamwriter = null, object? incrementalencoder = null,
+                object? incrementaldecoder = null, object? name = null,
+                [PyKeywordOnly] object? _is_text_encoding = null)
+                : base(new PyTuple<object?>(new object?[] { encode, decode, streamreader, streamwriter }))
+            {
+                this.encode = encode; this.decode = decode;
+                this.streamreader = streamreader; this.streamwriter = streamwriter;
+                this.incrementalencoder = incrementalencoder; this.incrementaldecoder = incrementaldecoder;
+                this.name = name; this._is_text_encoding = _is_text_encoding ?? true;
+            }
+
+            internal CodecInfo(object? encode, object? decode, object? streamreader, object? streamwriter,
+                object? incrementalencoder, object? incrementaldecoder, object? name, string? nativeIdentifier)
+                : this(encode, decode, streamreader, streamwriter, incrementalencoder, incrementaldecoder, name)
+            {
+                _standardName = nativeIdentifier;
+                _identifier = nativeIdentifier;
+            }
+
+            // Other registry descriptors retain their existing native hot paths.
+            internal CodecInfo(string publicName, string? backend = null)
+                : this((object)MakeStandardEncode(backend ?? publicName),
+                       (object)MakeStandardDecode(backend ?? publicName))
+            {
+                _standardName = publicName; _identifier = backend ?? publicName;
+                name = publicName;
+                incrementalencoder = StandardIncrementalEncoder;
+                incrementaldecoder = StandardIncrementalDecoder;
+            }
+
+            public delegate (PyBytes, long) StandardEncode(string text, string errors = "strict");
+            public delegate (string, long) StandardDecode(object buffer, string errors = "strict");
+            static StandardEncode MakeStandardEncode(string identifier) =>
+                (text, errors) => (Builtins.encode(text, identifier, errors), Builtins.len(text));
+            static StandardDecode MakeStandardDecode(string identifier) => (buffer, errors) =>
+            {
+                byte[] data = ByteOps.Buffer(buffer);
+                return (ByteOps.Decode(data, identifier, errors), data.LongLength);
+            };
+
+            internal IncrementalEncoderFactory? StandardIncrementalEncoder => _standardName switch
             {
                 "utf-8" => Utf8EncoderFactory,
                 "utf-8-sig" => Utf8SigEncoderFactory,
@@ -131,7 +389,7 @@ namespace Typhon.Stdlib
                 "utf-32-be" => Utf32BeEncoderFactory,
                 _ => null,
             };
-            public IncrementalDecoderFactory? incrementaldecoder => publicName switch
+            internal IncrementalDecoderFactory? StandardIncrementalDecoder => _standardName switch
             {
                 "utf-8" => Utf8DecoderFactory,
                 "utf-8-sig" => Utf8SigDecoderFactory,
@@ -143,16 +401,13 @@ namespace Typhon.Stdlib
                 "utf-32-be" => Utf32BeDecoderFactory,
                 _ => null,
             };
-            public (PyBytes, long) encode(string text, string errors = "strict") =>
-                (EncodeValue(text, errors), Builtins.len(text));
-
             internal PyBytes EncodeValue(string text, string errors) =>
-                Builtins.encode(text, _identifier, errors);
+                Builtins.encode(text, _identifier!, errors);
 
-            public (string, long) decode(object buffer, string errors = "strict")
+            internal (string, long) DecodeValue(object buffer, string errors = "strict")
             {
                 byte[] data = ByteOps.Buffer(buffer);
-                return (ByteOps.Decode(data, _identifier, errors), data.LongLength);
+                return (ByteOps.Decode(data, _identifier!, errors), data.LongLength);
             }
         }
 

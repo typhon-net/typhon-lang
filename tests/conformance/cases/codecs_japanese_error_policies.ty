@@ -1,0 +1,120 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+def encode_case(name: str, text: str, errors: str) -> bytes:
+    return codecs.encode(text, name, errors)
+
+def decode_case(name: str, data: bytes, errors: str) -> str:
+    return codecs.decode(data, name, errors)
+
+def decode_callbacks(name: str):
+    seen = []
+
+    def next_error(error):
+        if len(seen) != 1:
+            raise RuntimeError("decode callback limit")
+        print("decode next", error is seen[0], error.encoding, error.object.hex(),
+              error.start, error.end, error.reason, error.args[3])
+        seen.append(error)
+        return ("Y", error.end)
+
+    def first_error(error):
+        if len(seen) != 0:
+            raise RuntimeError("decode callback limit")
+        print("decode first", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+        seen.append(error)
+        error.object = b"changed"
+        error.encoding = "edited"
+        codecs.register_error("japanese_decode_callback", next_error)
+        return ("X", -2)
+
+    codecs.register_error("japanese_decode_callback", first_error)
+    print("decode callbacks", decode_case(name, b"A\x82Z\x82", "japanese_decode_callback"))
+
+def encode_callbacks(name: str):
+    seen = []
+
+    def next_error(error):
+        if len(seen) != 1:
+            raise RuntimeError("encode callback limit")
+        print("encode next", error is seen[0], error.encoding, error.object,
+              error.start, error.end, error.reason, error.args[3])
+        seen.append(error)
+        return (b"\xff", error.end)
+
+    def first_error(error):
+        if len(seen) != 0:
+            raise RuntimeError("encode callback limit")
+        print("encode first", error.encoding, len(error.object), error.start, error.end, error.reason)
+        seen.append(error)
+        error.object = "changed"
+        error.encoding = "edited"
+        codecs.register_error("japanese_encode_callback", next_error)
+        return ("\u3042", -2)
+
+    codecs.register_error("japanese_encode_callback", first_error)
+    print("encode callbacks", encode_case(name, "A\U0001f600B\U0001f600Z", "japanese_encode_callback").hex())
+
+def retry_at_same_position(name: str):
+    seen = []
+
+    def retry(error):
+        if len(seen) >= 2:
+            raise RuntimeError("same-position callback limit")
+        seen.append(error)
+        if len(seen) == 1:
+            return ("", error.start)
+        return ("x", error.end)
+
+    codecs.register_error("japanese_retry_callback", retry)
+    print("retry", decode_case(name, b"\x82", "japanese_retry_callback"), len(seen), seen[0] is seen[1])
+
+class Position:
+    def __index__(self):
+        return 2
+
+def index_only(error):
+    return ("X", Position())
+
+def outside(error):
+    return ("X", -99)
+
+def invalid_replacement(error):
+    return ("C\U0001f600D", error.end)
+
+codecs.register_error("japanese_index_only", index_only)
+codecs.register_error("japanese_outside", outside)
+codecs.register_error("japanese_invalid_replacement", invalid_replacement)
+
+for name in ("cp932", "shift_jis"):
+    print(name)
+    data = b"A\x82Z\x82"
+    text = "A\U0001f600\U0001f603Z"
+    print("decode policies", decode_case(name, data, "replace") == "A\ufffdZ\ufffd",
+          decode_case(name, data, "ignore"), decode_case(name, data, "backslashreplace"),
+          decode_case(name, data, "surrogateescape") == "A\udc82Z\udc82")
+    print("encode policies", encode_case(name, text, "replace").hex(), encode_case(name, text, "ignore").hex(),
+          encode_case(name, text, "backslashreplace").hex(),
+          encode_case(name, "A\udc82Z", "surrogateescape").hex())
+    print("lazy lookup", decode_case(name, b"AZ", "japanese-unregistered"), encode_case(name, "AZ", "japanese-unregistered").hex())
+    decode_callbacks(name)
+    encode_callbacks(name)
+    retry_at_same_position(name)
+    try:
+        decode_case(name, b"A\x82", "japanese_index_only")
+    except TypeError as error:
+        print("decode index", str(error))
+    try:
+        encode_case(name, "A\U0001f600", "japanese_index_only")
+    except TypeError as error:
+        print("encode index", str(error))
+    try:
+        decode_case(name, b"A\x82", "japanese_outside")
+    except IndexError as error:
+        print("decode bounds", str(error))
+    try:
+        encode_case(name, "A\U0001f600", "japanese_invalid_replacement")
+    except UnicodeEncodeError as error:
+        print("encode replacement", error.object == "C\U0001f600D", error.start, error.end, error.reason)

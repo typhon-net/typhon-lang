@@ -191,7 +191,8 @@ namespace Typhon.Compiler.Emit
             if (e.Value is CallExpr dc && dc.Func is AttributeExpr dm &&
                 LateRuntimeMethodReceiver(dm.Target, dc.Args, statement: true) &&
                 !(dm.Target is NameExpr dmn && (ModuleRef(dmn.Id) != null || _dotnetAliases.ContainsKey(dmn.Id) || TryResolveType(dmn.Id, 0, out _, out _))) &&
-                !(dm.Target is CallExpr dsc && dsc.Func is NameExpr dsn && dsn.Id == "super") && !dc.Args.Any(a => a.Star || a.DoubleStar) && IsRuntimeMethod(dm.Name, dc.Args))
+                !(dm.Target is CallExpr dsc && dsc.Func is NameExpr dsn && dsn.Id == "super") && !dc.Args.Any(a => a.Star || a.DoubleStar) &&
+                IsRuntimeMethod(dm.Name, dc.Args) && !LateCallableSourceProperty(dm))
             {
                 if (Obs != null) RecordCall(CallTarget(dc, out _), dc.Args);
                 // Match expression dispatch: a late receiver may have its own method
@@ -203,7 +204,11 @@ namespace Typhon.Compiler.Emit
                 }
                 string r = NewTmp("r");
                 string rest = EmitArgs(dc.Args, dynamicCall: true);
-                _w.Line($"{{ dynamic {r} = {EmitExpr(dm.Target)}; if ({Rt("__uses_builtin_method")}({r}, {CsString(dm.Name)})) global::Typhon.Runtime.Builtins.{Esc(dm.Name)}({r}{(rest.Length > 0 ? ", " : "")}{rest}); else {r}.{Esc(dm.Name)}({rest}); }}");
+                string dataCall = CouldCallSourceDataAttribute(dm.Name)
+                    ? $"else if ({Rt("__uses_python_data_attribute")}((object?){r}, {CsString(dm.Name)})) " +
+                        InvokeLogicalMethod(dm, $"(object?){r}", dc.Args) + "; "
+                    : "";
+                _w.Line($"{{ dynamic {r} = {EmitExpr(dm.Target)}; if ({Rt("__uses_builtin_method")}({r}, {CsString(dm.Name)})) global::Typhon.Runtime.Builtins.{Esc(dm.Name)}({r}{(rest.Length > 0 ? ", " : "")}{rest}); {dataCall}else {r}.{Esc(dm.Name)}({rest}); }}");
                 return;
             }
             switch (e.Value)
@@ -638,8 +643,9 @@ namespace Typhon.Compiler.Emit
                 name = n;
                 return true;
             }
-            // Open generic containers and the Python numeric hierarchy need their runtime isinstance behavior.
-            if (BuiltinTypeNames.Contains(cls.Id) || !TryResolveType(cls.Id, 0, out var clsMeta, out var pyClass) ||
+            // Open generic containers and Python's virtual built-in relationships cannot narrow via a CLR type pattern.
+            if (BuiltinTypeNames.Contains(cls.Id) || NeedsPythonExceptionInstanceCheck(cls) ||
+                !TryResolveType(cls.Id, 0, out var clsMeta, out var pyClass) ||
                 (pyClass != null ? pyClass.TypeParams.Count > 0 : clsMeta == null || clsMeta.Contains('`'))) return false;
             if (MayHaveVirtualSubclasses(clsMeta, pyClass)) return false;
             string current = KnownType(n.Id);
@@ -768,6 +774,8 @@ namespace Typhon.Compiler.Emit
             return true;
         }
 
+        readonly HashSet<string> _tupleCatchAliases = new HashSet<string>();
+
         void EmitTry(TryStmt t)
         {
             bool hasElse = t.OrElse.Count > 0;
@@ -830,6 +838,8 @@ namespace Typhon.Compiler.Emit
                 }
                 string saved = null;
                 if (renamed) { _renames.TryGetValue(name, out saved); _renames[name] = csName; }
+                bool tupleCatchAlias = !_m.IsGdScript && renamed && h.Type is TupleExpr;
+                if (tupleCatchAlias) _tupleCatchAliases.Add(csName);
                 // except CycleError as e: in the handler, e is a CycleError (e.args, its attributes)
                 bool hadType = false; string oldType = null;
                 if (name != null)
@@ -843,6 +853,7 @@ namespace Typhon.Compiler.Emit
                 if (hasElse && !EndsWithJump(h.Body)) { _w.Line($"goto {after};"); usedAfter = true; }
                 _w.Close();
                 if (name != null) { if (hadType) _scope.Types[name] = oldType; else _scope.Types.Remove(name); }
+                if (tupleCatchAlias) _tupleCatchAliases.Remove(csName);
                 if (renamed) { if (saved != null) _renames[name] = saved; else _renames.Remove(name); }
             }
             if (hasElse)

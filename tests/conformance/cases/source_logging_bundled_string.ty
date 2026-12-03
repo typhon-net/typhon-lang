@@ -1,0 +1,14 @@
+#:pylib
+#:pylib-source logging
+import io
+import logging
+
+stream = io.StringIO()
+handler = logging.StreamHandler(stream)
+handler.setFormatter(logging.Formatter("$levelname $$ $message", style="$"))
+logger = logging.getLogger("source-package-test")
+logger.setLevel(logging.INFO)
+logger.propagate = False
+logger.addHandler(handler)
+logger.info("value=%d", 7)
+print(stream.getvalue().strip())

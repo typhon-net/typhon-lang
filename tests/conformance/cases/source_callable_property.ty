@@ -1,0 +1,54 @@
+events: list[object] = []
+
+class Value:
+    def __init__(self, value: str):
+        events.append(("construct", value))
+        self.value = value
+
+class Holder:
+    @property
+    def factory(self):
+        events.append("get")
+        return Value
+
+    @property
+    def missing(self):
+        events.append("missing get")
+        raise ValueError("lookup")
+
+    def ordinary(self, value: str) -> str:
+        return value.upper()
+
+class Derived(Holder):
+    @property
+    def factory(self):
+        events.append("derived get")
+        return Value
+
+def receiver() -> Holder:
+    events.append("receiver")
+    return Holder()
+
+def derived() -> Holder:
+    events.append("receiver")
+    return Derived()
+
+def argument() -> str:
+    events.append("argument")
+    return "ok"
+
+print("direct", receiver().factory(argument()).value, events)
+events.clear()
+print("override", derived().factory(value=argument()).value, events)
+events.clear()
+saved = receiver().factory
+print("saved", saved is Value, saved(argument()).value, events)
+events.clear()
+receiver().factory(*[argument()])
+print("statement", events)
+events.clear()
+try:
+    receiver().missing(argument())
+except ValueError as error:
+    print("error", str(error), events)
+print("ordinary", Holder().ordinary("control"))

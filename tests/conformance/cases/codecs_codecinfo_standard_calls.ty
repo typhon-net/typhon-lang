@@ -1,0 +1,11 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+info = codecs.lookup("utf-8")
+print(info.name, codecs.encode("abc", "utf-8"), codecs.decode(b"abc", "utf-8"))
+print(info.encode("abc"), info.decode(b"abc"))
+encoder = codecs.getincrementalencoder("utf-8")()
+decoder = codecs.getincrementaldecoder("utf-8")()
+print(encoder.encode("abc", True), decoder.decode(b"abc", True))

@@ -1,0 +1,40 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def replacement(errors="strict"):
+    return errors
+
+
+for name, alias in (("cp932", "ms-kanji"), ("shift_jis", "x-mac-japanese")):
+    info = codecs.lookup(name)
+    aliased = codecs.lookup(alias)
+    encoder_type = codecs.getincrementalencoder(name)
+    decoder_type = codecs.getincrementaldecoder(name)
+    print(name, "types", isinstance(encoder_type, type), isinstance(decoder_type, type),
+          encoder_type is info.incrementalencoder, decoder_type is info.incrementaldecoder)
+    print(name, "aliases", codecs.getincrementalencoder(alias) is encoder_type,
+          codecs.getincrementaldecoder(alias) is decoder_type,
+          aliased is codecs.lookup(alias), info is not aliased)
+
+    encoder = encoder_type(errors="strict")
+    decoder = decoder_type("strict")
+    print(name, "construct", type(encoder) is encoder_type, type(decoder) is decoder_type,
+          encoder is not encoder_type(), decoder is not decoder_type(),
+          encoder.encode("あ", True).hex(), decoder.decode(b"\x82\xa0", True))
+
+    info.incrementalencoder = replacement
+    info.incrementaldecoder = replacement
+    try:
+        print(name, "mutation", codecs.getincrementalencoder(name) is replacement,
+              codecs.getincrementaldecoder(name) is replacement,
+              codecs.getincrementalencoder(alias) is encoder_type,
+              codecs.getincrementaldecoder(alias) is decoder_type)
+    finally:
+        info.incrementalencoder = encoder_type
+        info.incrementaldecoder = decoder_type
+
+print("distinct", codecs.getincrementalencoder("cp932") is not codecs.getincrementalencoder("shift_jis"),
+      codecs.getincrementaldecoder("cp932") is not codecs.getincrementaldecoder("shift_jis"))

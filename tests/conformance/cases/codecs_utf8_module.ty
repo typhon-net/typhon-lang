@@ -1,0 +1,29 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import io
+from encodings import utf_8
+
+info = utf_8.getregentry()
+print("identity", utf_8.encode is codecs.utf_8_encode,
+      info.encode is utf_8.encode, info.decode is utf_8.decode,
+      info[0] is utf_8.encode, info[1] is utf_8.decode,
+      info[2] is utf_8.StreamReader, info[3] is utf_8.StreamWriter)
+print("factories", info.incrementalencoder is utf_8.IncrementalEncoder,
+      info.incrementaldecoder is utf_8.IncrementalDecoder,
+      info.streamreader is utf_8.StreamReader, info.streamwriter is utf_8.StreamWriter)
+print("bases", issubclass(utf_8.IncrementalEncoder, codecs.IncrementalEncoder),
+      issubclass(utf_8.IncrementalDecoder, codecs.BufferedIncrementalDecoder),
+      issubclass(utf_8.StreamReader, codecs.StreamReader),
+      issubclass(utf_8.StreamWriter, codecs.StreamWriter))
+print("functions", utf_8.encode("café"), utf_8.decode(b"caf\xc3\xa9"))
+encoder = utf_8.IncrementalEncoder()
+decoder = utf_8.IncrementalDecoder()
+print("incremental", encoder.encode("café", True), decoder.decode(b"\xc3"), decoder.decode(b"\xa9", True))
+raw = io.BytesIO()
+writer = utf_8.StreamWriter(raw)
+print("write", writer.write("café"), raw.getvalue().hex())
+raw.seek(0)
+reader = utf_8.StreamReader(raw)
+print("read", ascii(reader.read()), reader.stream is raw)

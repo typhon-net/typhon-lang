@@ -1,0 +1,13 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import logging
+
+print(logging.NullHandler().level)
+print(logging.NullHandler(logging.ERROR).level)
+print(logging.NullHandler("WARNING").level)
+print(logging.NullHandler(level="INFO").level)
+try:
+    logging.NullHandler("not-a-level")
+except ValueError as error:
+    print(str(error))

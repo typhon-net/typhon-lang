@@ -1,0 +1,20 @@
+from typing import Any
+
+class Name(str):
+    pass
+
+class Box:
+    value = 17
+
+def lookup(box: Any, name: Any):
+    try:
+        print(getattr(box, name, "absent"))
+    except TypeError:
+        print("TypeError")
+
+box = Box()
+lookup(box, "value")
+lookup(box, Name("value"))
+lookup(box, "missing")
+lookup(box, None)
+lookup(box, 7)

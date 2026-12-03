@@ -438,7 +438,8 @@ namespace Typhon.Compiler.Emit
             {
                 var (parent, inherited, _) = SourceOverrideSlot(slotOwner, slotOwner.Bases.FirstOrDefault(), method.Name);
                 if (inherited == null || inherited.Params.Count != method.Params.Count || !CanFollow(parent, inherited) ||
-                    AstWalker.ContainsOutsideNestedScopes(inherited.Body, node => node is ReturnStmt { Value: not null } or YieldExpr))
+                    AstWalker.ContainsOutsideNestedScopes(inherited.Body, node => node is YieldExpr ||
+                        node is ReturnStmt { Value: not null } result && !IsNone(result.Value)))
                     break;
                 slotOwner = parent;
                 method = inherited;
@@ -652,7 +653,8 @@ namespace Typhon.Compiler.Emit
             else if (!f.IsAsync && baseMethod?.ReturnsDynamic == true) elem = "dynamic";
             else if (!f.IsAsync && baseMethod?.Type != null &&
                 (locals.HasValueReturn || NativeObjectReturnSlot(baseMethod))) elem = baseMethod.Type;
-            else if (locals.HasValueReturn)
+            else if (locals.HasValueReturn && (baseMethod != null || !dropFirst ||
+                !UsesLiteralNoneOverrideReturn(methodOwner, f)))
                 elem = retKey != null && Ti != null && Ti.Returns.TryGetValue(retKey, out var inferredReturn) && inferredReturn != "dynamic" ? inferredReturn
                      : ImplicitDynamic(f, $"the return type of '{f.PyName ?? f.Name}'");
             else if (dropFirst && (ImplicitMethodResultIsDynamic(f, methodOwner) ||

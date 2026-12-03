@@ -1,0 +1,90 @@
+import codecs
+
+def make_encoder(name: str):
+    return codecs.getincrementalencoder(name)()
+
+def make_decoder(name: str):
+    return codecs.getincrementaldecoder(name)()
+
+def show_state(label: str, decoder):
+    buffer, flags = decoder.getstate()
+    print(label, buffer.hex() or "-", flags)
+
+def report_decode_error(label: str, error):
+    print(label, error.encoding, error.object.hex(), error.start, error.end, error.reason)
+
+def decode_chunks(name: str):
+    decoder = make_decoder(name)
+    print("first", decoder.decode(b"A\x82"))
+    show_state("pending", decoder)
+    print("empty", decoder.decode(b"") == "")
+    show_state("still pending", decoder)
+    saved = decoder.getstate()
+    print("second", hex(ord(decoder.decode(b"\x9f\x81"))))
+    show_state("second pending", decoder)
+    last = decoder.decode(b"\x60Z", final=True)
+    print("final", hex(ord(last[0])), last[1])
+    show_state("final state", decoder)
+
+    restored = make_decoder(name)
+    restored.setstate(saved)
+    print("restored", hex(ord(restored.decode(b"\x9f", final=True))))
+    show_state("restored state", restored)
+    restored.decode(b"\x82")
+    restored.reset()
+    show_state("reset state", restored)
+    print("after reset", restored.decode(b"AZ", final=True))
+
+def decode_errors(name: str):
+    decoder = make_decoder(name)
+    decoder.decode(b"\x82")
+    try:
+        decoder.decode(b"", final=True)
+    except UnicodeDecodeError as error:
+        report_decode_error("final incomplete", error)
+    show_state("after incomplete", decoder)
+    print("complete after failure", decoder.decode(b"\xa0", final=True) == "\u3042")
+    show_state("completed state", decoder)
+
+    decoder.decode(b"\x82")
+    try:
+        decoder.decode(b"Z")
+    except UnicodeDecodeError as error:
+        report_decode_error("illegal joined pair", error)
+    show_state("after illegal", decoder)
+    print("recover", decoder.decode(b"Z", final=True))
+    try:
+        decoder.decode(b"A\x82Z\x82")
+    except UnicodeDecodeError as error:
+        report_decode_error("earlier illegal pair", error)
+    show_state("after earlier illegal", decoder)
+
+    decoder.decode(b"\x82")
+    try:
+        decoder.setstate((b"123456789", 0))
+    except UnicodeDecodeError as error:
+        report_decode_error("large state", error)
+    show_state("after large state", decoder)
+
+def encode_chunks(name: str):
+    encoder = make_encoder(name)
+    print("encoder state", encoder.getstate())
+    print("encode first", encoder.encode("A\u3042").hex(), encoder.getstate())
+    saved = encoder.getstate()
+    print("encode final", encoder.encode("\u301cZ", final=True).hex(), encoder.getstate())
+    restored = make_encoder(name)
+    restored.setstate(saved)
+    print("encode restored", restored.encode("\u301cZ", final=True).hex(), restored.getstate())
+    try:
+        restored.encode("A\U0001f600Z")
+    except UnicodeEncodeError as error:
+        print("encode failure", error.encoding, error.object == "A\U0001f600Z",
+              error.start, error.end, error.reason, restored.getstate())
+    restored.reset()
+    print("encode reset", restored.encode("AZ", final=True).hex(), restored.getstate())
+
+for name in ("cp932", "shift_jis"):
+    print(name)
+    decode_chunks(name)
+    decode_errors(name)
+    encode_chunks(name)

@@ -29,7 +29,7 @@ namespace Typhon.Stdlib
             public virtual void reset() { }
         }
 
-        static (PyBytes, long) DecoderStateTuple(object state) =>
+        internal static (PyBytes, long) DecoderStateTuple(object state) =>
             ((PyBytes, long))PyArgs.ConvertArgument(state, typeof((PyBytes, long)))!;
 
         internal sealed class IncrementalUtf8Decoder : IncrementalDecoder

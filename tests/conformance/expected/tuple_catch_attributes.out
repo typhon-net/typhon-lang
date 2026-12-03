@@ -1,0 +1,7 @@
+First first.ini 3 True
+inner ValueError
+outer first.ini
+Second second.ini 8 True
+inner ValueError
+outer second.ini
+group 1 ValueError

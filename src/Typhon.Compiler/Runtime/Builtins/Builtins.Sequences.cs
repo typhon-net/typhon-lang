@@ -603,7 +603,8 @@ namespace Typhon.Runtime
             if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(frozendict<,>)) return false;
             bool builtinShape = o is ITuple or IList || o is IDictionary and not (Typhon.Stdlib.types.MappingProxyType or PyAttrDict) ||
                 type.IsGenericType && type.GetGenericTypeDefinition() == typeof(HashSet<>);
-            return builtinShape && !HasSourceMember(type, name) && ReadableInstanceMethod(type, name) == null;
+            return builtinShape && !HasSourceMember(type, name) && ReadableInstanceMethod(type, name) == null &&
+                NamedProperty(type, name, InstanceMembers)?.CanRead != true && type.GetField(name, InstanceMembers) == null;
         }
 
         /// <summary>a += b on late-bound values: a list extends in place (Python's list.__iadd__), anything else adds.</summary>

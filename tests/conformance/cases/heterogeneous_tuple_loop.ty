@@ -1,0 +1,16 @@
+for label, payload in (("mutable", bytearray(b"A")), ("none", None)):
+    print("mixed", label, repr(payload))
+
+for number, text in ((1, "one"), (2, "two")):
+    print("typed", number, text)
+
+label = "before"
+payload = None
+for label, payload in (("bytes", b"B"), ("none", None)):
+    print("rebind", label, repr(payload))
+
+try:
+    for first, second in (("ok", b"x"), ("wrong",)):
+        print("arity", first)
+except ValueError:
+    print("arity error")

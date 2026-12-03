@@ -1,0 +1,22 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import _codecs_jp
+
+cp = _codecs_jp.getcodec("cp932")
+other = _codecs_jp.getcodec("cp932")
+sj = _codecs_jp.getcodec("shift_jis")
+print("objects", type(cp) is type(sj), cp is not other, cp is not sj,
+      getattr(type(cp), "__name__"), getattr(type(cp), "__module__"))
+
+encode = cp.encode
+encode_again = cp.encode
+decode = sj.decode
+print("methods", callable(encode), encode is not encode_again,
+      getattr(encode, "__self__") is cp, getattr(encode_again, "__self__") is cp,
+      getattr(decode, "__self__") is sj)
+print("maps", ascii(cp.decode(b"\x81\x60")), ascii(decode(bytearray(b"\x81\x60"))))
+encoded, consumed = encode(input="A\U0001f600あZ", errors="ignore")
+print("points", encoded.hex(), consumed)
+print("defaults", ascii(sj.encode(input="あ")),
+      ascii(sj.decode(b"\x82\xa0")))

@@ -23,6 +23,14 @@ internal static class PyLib
         SourceDirective.Matches(source).SelectMany(match => match.Groups["names"].Value
             .Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
 
+    // Installed Python packages whose provider depends on another Python source module.
+    // The managed adapters can cover the public API without sharing these source contracts.
+    public static IReadOnlyDictionary<string, string[]> InstalledPackageSourceDependencies { get; } =
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["pathlib"] = ["glob"],
+        };
+
     /// <summary>The typing-only modules (Typhon's compiler handles their names itself): never compiled from Lib.</summary>
     static readonly HashSet<string> TypingOnly = new() { "typing", "enum", "__future__", "collections.abc", "typing_extensions" };
 
@@ -109,10 +117,14 @@ internal static class PyLib
         return type;
     }
 
-    /// <summary>Runtime package attributes take precedence over a same-named source submodule.</summary>
-    public static bool ProvidesExport(string module, string member) =>
-        RuntimeModule(module)?.GetMember(member, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static).Length > 0 ||
-        RuntimeModule(module + "." + member) != null;
+    /// <summary>Runtime package attributes take precedence unless the child module's source was explicitly requested.</summary>
+    public static bool ProvidesExport(string module, string member, bool sourceRequested)
+    {
+        Type? child = RuntimeModule(module + "." + member);
+        if (sourceRequested && child is { IsAbstract: true, IsSealed: true }) return false;
+        return child != null ||
+            RuntimeModule(module)?.GetMember(member, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static).Length > 0;
+    }
 
     /// <summary>Python's search order for a source-only package or module under this root.</summary>
     public static IEnumerable<(string Path, bool Package)> SourceCandidates(string root, string module, string extension = ".py")

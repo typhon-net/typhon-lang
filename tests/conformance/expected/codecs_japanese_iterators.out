@@ -1,0 +1,19 @@
+ms-kanji encode ['4182a0', '81605a']
+ms-kanji decode A 0x3042 0xff5e Z
+ms-kanji replace True
+ms-kanji ignore ['41', '82a05a']
+shift-jis encode ['4182a0', '81605a']
+shift-jis decode A 0x3042 0x301c Z
+shift-jis replace True
+shift-jis ignore ['41', '82a05a']
+decode callback cp932 82 0 1 incomplete multibyte sequence
+callback flush ['A', '!']
+encode callback shift_jis 1 2 illegal multibyte sequence
+callback encode ['4182a0']
+created before replacing slots
+encoder factory ignore !
+replacement encoder ['41', '21']
+decoder factory replace ?
+replacement decoder ['Z', '?']
+missing decoder at iteration
+unicode control ['caf', 'é']

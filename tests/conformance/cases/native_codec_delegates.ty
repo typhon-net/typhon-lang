@@ -1,0 +1,12 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+info = codecs.lookup("utf-8-sig")
+print("defaults", info.encode("abc"), info.decode(b"abc"))
+print("explicit", info.encode("é", "strict"), info.decode(b"a\xff", "replace"))
+print("spread", info.encode(*("abc",)), info.decode(*(b"abc", "strict")))
+encoder = codecs.getincrementalencoder("utf-8-sig")()
+decoder = codecs.getincrementaldecoder("utf-8-sig")()
+print("factories", encoder.encode("ok", True), decoder.decode(b"ok", True))

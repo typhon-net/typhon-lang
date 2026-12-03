@@ -11,7 +11,7 @@ namespace Typhon.Stdlib
     using System.Text;
     using Typhon.Runtime;
 
-    internal static class encodings
+    internal static partial class encodings
     {
         internal static class aliases_
         {
@@ -36,8 +36,12 @@ namespace Typhon.Stdlib
                 if (!Builtins.truthy((object?)Builtins.__invoke(isAscii, []))) WarnEncoding();
                 throw new InvalidCastException($"_normalize_encoding() argument must be str, not {Builtins.PyTypeName(Builtins.__type_of(encoding))}");
             }
-            if (text.AsSpan().ContainsAnyInRange('\x80', char.MaxValue)) WarnEncoding();
+            WarnIfNonAsciiEncodingName(text);
+            return NormalizeEncodingKey(text);
+        }
 
+        internal static string NormalizeEncodingKey(ReadOnlySpan<char> text)
+        {
             var normalized = new StringBuilder(text.Length);
             bool separator = false;
             foreach (char character in text)
@@ -53,7 +57,31 @@ namespace Typhon.Stdlib
             return normalized.ToString();
         }
 
+        internal static void WarnIfNonAsciiEncodingName(string text)
+        {
+            if (text.AsSpan().ContainsAnyInRange('\x80', char.MaxValue)) WarnEncoding();
+        }
+
         static void WarnEncoding() =>
             warnings.warn("Support for non-ascii encoding names will be removed in 3.17", typeof(DeprecationWarning), stacklevel: 2);
+    }
+
+    internal static partial class codecs
+    {
+        public static string _normalize_encoding(object? encoding)
+        {
+            string text = encoding switch
+            {
+                string value => value,
+                PyString value => value.Text,
+                PyStrEnum value => value.value,
+                _ => throw new InvalidCastException($"_normalize_encoding() argument 'encoding' must be str, not {Builtins.PyTypeName(Builtins.__type_of(encoding))}"),
+            };
+            ReadOnlySpan<char> characters = text.AsSpan();
+            // CPython validates the whole UTF-8 input before normalizing its NUL-terminated spelling.
+            if (characters.ContainsAnyInRange('\ud800', '\udfff')) _ = ByteOps.Encode(text, "utf-8", "strict");
+            int terminator = characters.IndexOf('\0');
+            return encodings.NormalizeEncodingKey(terminator < 0 ? characters : characters[..terminator]);
+        }
     }
 }

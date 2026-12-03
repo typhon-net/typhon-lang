@@ -340,7 +340,7 @@ namespace Typhon.Runtime
             string s = Builtins.str(msg);
             object? file = d.Count > 0 ? d[0] : null, line = d.Count > 1 ? d[1] : null;
             string? f = file is string fs ? System.IO.Path.GetFileName(fs.Replace('\\', '/')) : null;
-            bool hasLine = line is long or int;
+            bool hasLine = line is long or int or System.Numerics.BigInteger;
             if (f != null && hasLine) return $"{s} ({f}, line {Builtins.str(line)})";
             if (f != null) return $"{s} ({f})";
             if (hasLine) return $"{s} (line {Builtins.str(line)})";

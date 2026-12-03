@@ -1,0 +1,10 @@
+bases _multibytecodec _multibytecodec True True True False
+capture True True True '\uff5e' '\u301c'
+prefix '' (b'\x82', 0)
+suffix '\u3042' (b'', 0)
+live replace '\ufffd' (b'', 0)
+reset None (b'', 0)
+encoder True True 8160 0
+encode live ignore  None
+missing AttributeError
+invalid TypeError

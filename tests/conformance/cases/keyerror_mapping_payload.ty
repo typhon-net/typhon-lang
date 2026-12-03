@@ -1,0 +1,47 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from collections import ChainMap
+from typing import Any
+
+
+class Marker:
+    def __repr__(self) -> str:
+        return "marker-value"
+
+
+def missing(label: str, mapping: Any, key: Any) -> None:
+    try:
+        mapping[key]
+    except KeyError as error:
+        print(label, error.args[0] == key, repr(error.args[0]), str(error), repr(error),
+              type(error) is KeyError, isinstance(error, LookupError))
+        return
+    print("unexpected successful lookup", label)
+
+
+plain: dict[object, int] = {"kept": 5}
+missing("string", plain, "unknown")
+missing("quoted", plain, "it's quoted")
+missing("string digit", plain, "12")
+missing("integer", plain, 12)
+missing("boolean", plain, False)
+missing("tuple", plain, ("left", 2))
+missing("none", plain, None)
+missing("object", plain, Marker())
+
+layered = ChainMap({"first": 1}, plain)
+missing("layered", layered, "unknown")
+print("present", layered["first"], layered["kept"], plain.get("unknown", 8))
+
+# The direct constructor and typed CLR indexer have separate lowering paths.
+direct = KeyError("direct")
+print("direct display", str(direct))
+direct.args = ("updated",)
+print("direct reassignment", direct.args[0], str(direct), repr(direct))
+
+typed: dict[str, int] = {"kept": 5}
+try:
+    print(typed["missing"])
+except LookupError as error:
+    print("typed display", str(error))

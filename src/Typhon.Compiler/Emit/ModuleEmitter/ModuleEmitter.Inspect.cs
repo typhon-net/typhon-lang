@@ -72,6 +72,7 @@ namespace Typhon.Compiler.Emit
             ConstExpr { Kind: ConstKind.Str } forward => CsString(forward.Str),
             ConstExpr { Kind: ConstKind.None } => "null",
             NameExpr or AttributeExpr when TryTypeExpr(expression, out string type) => $"typeof({type})",
+            NameExpr or AttributeExpr when ImportedTypeGlobal(expression) => EmitValue(expression),
             _ when CanMaterializeTypeAlias(expression) => EmitUnionOperand(expression),
             SubscriptExpr subscription => SourceAnnotationSubscription(subscription),
             _ => null,

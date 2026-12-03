@@ -1,0 +1,23 @@
+'' []
+'plain' [('plain', None, None, None)]
+'open{{middle}}close' [('open{', None, None, None), ('middle}', None, None, None), ('close', None, None, None)]
+'pre{item:04d}tail' [('pre', 'item', '04d', None), ('tail', None, None, None)]
+'{item.value[can:!]}:{0!r:>{width}}:{}' [('', 'item.value[can:!]', '', None), (':', '0', '>{width}', 'r'), (':', '', '', None)]
+'{item!q}{item!😀}' [('', 'item', '', 'q'), ('', 'item', '', '😀')]
+parser identity True ('', 'x', '', None)
+parser error Single '}' encountered in format string
+'' '' []
+'01' 1 []
+'𝟡[٠]' 9 [(False, 0)]
+'root.attr[007][-1][a:b!].tail' 'root' [(True, 'attr'), (False, 7), (False, '-1'), (False, 'a:b!'), (True, 'tail')]
+'[0]' '' [(False, 0)]
+split identity root True (True, 'good') (False, 0)
+split error Only '.' or '[' may follow ']' in format field specifier
+field error 'root[]' Empty attribute in format string
+field error 'root[' Missing ']' in format string
+field error 'root..name' Empty attribute in format string
+get_field ('value', 'lookup')
+format {  'x'} 0007
+builtin {  'x'} 0007
+large index error ValueError Too many decimal digits in format string
+large index error ValueError Too many decimal digits in format string

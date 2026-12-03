@@ -1,0 +1,13 @@
+import sys
+import traceback
+
+def show(label, line, offset, text, end_line, end_offset):
+    error = SyntaxError("problem", ("file.py", line, offset, text, end_line, end_offset))
+    print(label, traceback.format_exception_only(error))
+
+show("single", 3, 5, "  abcde\n", 3, 6)
+show("range", 3, 4, "  abcde\n", 3, 7)
+show("missing", 3, None, "  abcde\n", 3, None)
+show("before-indent", 3, 1, "  abcde\n", 3, 2)
+show("mixed-line", sys.version_info.major, 4, "  abcde\n", 3, 7)
+show("mixed-end-line", 3, 4, "  abcde\n", sys.version_info.major, 7)

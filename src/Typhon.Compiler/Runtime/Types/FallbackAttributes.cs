@@ -24,8 +24,11 @@ namespace Typhon.Runtime
         DynamicMetaObject Bind(Expression operation) =>
             new(operation, BindingRestrictions.GetTypeRestriction(Expression, LimitType));
 
-        MethodCallExpression Lookup(string name) => Expression.Call(typeof(Builtins), nameof(Builtins.getattr),
-            null, Expression.Convert(Expression, typeof(object)), Expression.Constant(name));
+        static readonly System.Reflection.MethodInfo GetAttrMethod =
+            ((Func<object?, string?, object?>)Builtins.getattr).Method;
+
+        MethodCallExpression Lookup(string name) => Expression.Call(GetAttrMethod,
+            Expression.Convert(Expression, typeof(object)), Expression.Constant(name));
 
         public override DynamicMetaObject BindGetMember(GetMemberBinder binder) => Bind(Lookup(binder.Name));
 

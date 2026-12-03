@@ -1,0 +1,50 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+class Replacement:
+    def __init__(self, label):
+        self.label = label
+
+    def sub(self, text):
+        return self.label + ":" + text
+
+
+class _Pattern:
+    def __get__(self, instance, owner=None):
+        if owner is None:
+            return self
+        return owner.compile_pattern(instance)
+
+
+_Pattern = _Pattern()
+
+
+class Fixture:
+    pattern = _Pattern
+
+    @classmethod
+    def compile_pattern(cls, instance):
+        assert cls.__dict__["pattern"] is _Pattern
+        mode = "class" if instance is None else "instance"
+        value = Replacement(cls.__name__ + ":" + mode)
+        cls.pattern = value
+        return value
+
+    def render(self, text):
+        return self.pattern.sub(text)
+
+
+shadowed = Fixture()
+shadowed.pattern = Replacement("local")
+print("shadow", shadowed.render("x"))
+assert Fixture.__dict__["pattern"] is _Pattern
+value = Fixture()
+print("instance", value.render("x"))
+print("cached", value.render("y"), getattr(value, "pattern") is Fixture.__dict__["pattern"])
+
+
+class ClassAccess(Fixture):
+    pattern = _Pattern
+
+
+print("class", getattr(ClassAccess, "pattern").sub("z"))

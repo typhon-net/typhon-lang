@@ -15,6 +15,11 @@ namespace Typhon.Runtime
     {
         PyTuple<object?> _items = PyTuple<object?>.Empty;
 
+        public PyTupleSubclass() { }
+
+        protected PyTupleSubclass(PyTuple<object?> items) =>
+            _items = items ?? throw new ArgumentNullException(nameof(items));
+
         internal static PyTupleSubclass Allocate(Type cls, PyTuple<object?> items)
         {
             if (!typeof(PyTupleSubclass).IsAssignableFrom(cls))

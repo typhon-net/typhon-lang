@@ -59,7 +59,7 @@ namespace Typhon.Stdlib
                     try { return Builtins.__getitem(mapping, key); }
                     catch (KeyNotFoundException) { }
                 }
-                throw new KeyNotFoundException(Builtins.repr(key));
+                throw Builtins.__key_error(key);
             }
 
             public void __setitem__(object? key, object? value) => Builtins.__setitem(maps[0], key, value);

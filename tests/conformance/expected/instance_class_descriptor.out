@@ -1,0 +1,4 @@
+shadow local:x
+instance Fixture:instance:x
+cached Fixture:instance:y True
+class ClassAccess:class:z

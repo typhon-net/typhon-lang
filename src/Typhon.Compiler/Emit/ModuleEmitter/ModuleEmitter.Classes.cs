@@ -1109,11 +1109,12 @@ namespace Typhon.Compiler.Emit
                         if (later == TypeInference.Pending || later == "dynamic") later = null;
                         if (later != null && IsValueTypeName(later) && !later.EndsWith("?")) later += "?";
                         string type = overwrittenField ? "dynamic" : later ?? PyType(InferType(a.Value)) ?? ImplicitDynamic(s, $"class variable '{n.Id}'");
+                        bool firstClassBinding = !metaclassBody && !declared.Contains(n.Id) && !ctx.Members.Contains(n.Id);
                         declared.Add(n.Id);
                         ctx.Members.Add(n.Id);
                         ctx.FieldTypes[n.Id] = type; // read as self.name too (through the class)
                         LineDirective(s);
-                        string value = CaptureClassMember(ctx, n.Id, type, ClassFieldValue(a.Value, type), a);
+                        string value = CaptureClassMember(ctx, n.Id, type, ClassFieldValue(a.Value, type, firstClassBinding ? n.Id : null), a);
                         _w.Line($"{SurfaceVisibility(Visibility(n.Id, false), type)} {GdStaticKeyword(c, n.Id, a.Value, type)} {type} {Esc(n.Id)} = {Checked(value)};");
                         break;
                     }
@@ -1348,17 +1349,26 @@ namespace Typhon.Compiler.Emit
             _cls.Members.Contains(name.Id) && _cls.Def.Body.OfType<FunctionDef>().Any(method => method.Name == name.Id &&
                 (!_cls.FieldTypes.ContainsKey(name.Id) || HasDecorator(method.Decorators, "property") || IsCachedProperty(method)));
 
-        string ClassFieldValue(Expr value, string type)
+        string _firstClassFieldGlobal;
+
+        string ClassFieldValue(Expr value, string type, string firstClassFieldGlobal = null)
         {
             bool previous = _classFieldInitializer;
+            string previousFirst = _firstClassFieldGlobal;
+            _firstClassFieldGlobal = firstClassFieldGlobal;
             _classFieldInitializer = true;
             try
             {
+                // The initializer can resolve differently after its class field is declared.
+                // Fix the singleton tuple's generic argument to its selected storage type.
+                if (type == "ValueTuple<dynamic>" && value is TupleExpr { Elts.Count: 1 } tuple &&
+                    tuple.Elts[0] is not StarredExpr)
+                    return $"ValueTuple.Create<object?>((object?){Paren(EmitValue(tuple.Elts[0]))})";
                 return type != "dynamic"
                     ? ModuleOrClassValue(value) ?? EmitExpr(value, targetTyped: true)
                     : BoundMethodValue(value) ?? EmitValue(value);
             }
-            finally { _classFieldInitializer = previous; }
+            finally { _classFieldInitializer = previous; _firstClassFieldGlobal = previousFirst; }
         }
 
         (HashSet<string> Names, bool Arbitrary) ReflectedInstanceWrites(List<FunctionDef> methods)

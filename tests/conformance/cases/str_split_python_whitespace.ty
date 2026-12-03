@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+def typed(text: str) -> None:
+    print(repr(text), repr(text.split()), repr(text.split(None, 0)),
+          repr(text.split(None, 1)), repr(text.split(None, 2)))
+
+
+def late(text: Any) -> None:
+    print("late", repr(text.split()), repr(text.split(None, maxsplit=1)))
+
+
+typed("")
+typed(" \t\x1c\x1f")
+typed("word  ")
+typed("one two  ")
+typed("  one\x1c\x1f two\x1d  ")
+typed("  alpha\x1c\x1d beta\x1e\x1fgamma \t")
+typed("\xa0alpha\u2003beta\u3000")
+typed("a\u180eb\u200bc")
+late("  alpha\x1cbeta\x1f gamma ")
+
+explicit: str = "::a::::"
+print("explicit", explicit.split("::"), explicit.split("::", 0), explicit.split("::", 1))
+for text in ("", "word"):
+    for limit in (-1, 0, 1):
+        try:
+            print("unexpected", text.split("", limit))
+        except ValueError as error:
+            print("empty", repr(text), limit, str(error))

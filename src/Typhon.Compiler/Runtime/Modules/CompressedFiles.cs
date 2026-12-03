@@ -22,13 +22,17 @@ namespace Typhon.Stdlib
             [PyKeywordOnly, Optional, DefaultParameterValue(0L)] object? mtime)
         {
             PyBytes result = zlib.compress(data, compresslevel, wbits: 31);
-            if (mtime == null) mtime = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            uint timestamp = Builtins.truthy((object?)Builtins.le((object)0L, mtime)) &&
-                Builtins.truthy((object?)Builtins.lt(mtime, (object)(1L << 32)))
-                ? (uint)Builtins.@int(mtime) : 0;
-            BinaryPrimitives.WriteUInt32LittleEndian(result.Data.AsSpan(4, 4), timestamp);
+            BinaryPrimitives.WriteUInt32LittleEndian(result.Data.AsSpan(4, 4), HeaderTimestamp(mtime));
             result.Data[9] = 255;
             return result;
+        }
+
+        static uint HeaderTimestamp(object? mtime)
+        {
+            if (mtime == null) mtime = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return Builtins.truthy((object?)Builtins.le((object)0L, mtime)) &&
+                Builtins.truthy((object?)Builtins.lt(mtime, (object)(1L << 32)))
+                ? (uint)Builtins.@int(mtime) : 0;
         }
 
         public static PyBytes decompress(object? data)
@@ -136,6 +140,50 @@ namespace Typhon.Stdlib
             catch { binary.close(); throw; }
         }
 
+        internal sealed class GzipFile : PyBinaryFile
+        {
+            public GzipFile(object? filename = null, string? mode = null, long compresslevel = 6,
+                object? fileobj = null, object? mtime = null)
+                : this(Open(filename, mode, compresslevel, fileobj, mtime)) { }
+
+            GzipFile((Stream Stream, object Name, string Mode) file)
+                : base(new io.FileIO(file.Stream, file.Name, file.Mode, closefd: true), file.Mode) { }
+
+            public override PyBytes read(long size = -1)
+            {
+                if (size >= 0 || __stream is not GzipReaderStream reader) return base.read(size);
+                _checkClosed();
+                using var output = new MemoryStream();
+                // The reader can rewind but does not know its uncompressed length.
+                reader.CopyTo(output, (int)io.DEFAULT_BUFFER_SIZE);
+                return new PyBytes(output.ToArray());
+            }
+
+            static (Stream Stream, object Name, string Mode) Open(object? filename, string? mode, long level,
+                object? fileobj, object? mtime)
+            {
+                if (filename == null && fileobj == null)
+                    throw new InvalidCastException("expected str, bytes or os.PathLike object, not NoneType");
+                mode ??= fileobj == null ? "rb" :
+                    ((object?)Builtins.getattr(fileobj, "mode", "rb") as string ??
+                        throw new InvalidCastException("mode must be a string"));
+                if (mode is not ("r" or "rb" or "w" or "wb" or "a" or "ab" or "x" or "xb"))
+                    throw new ArgumentException("Invalid mode: " + Builtins.repr(mode));
+
+                object? displayName = filename == null ? (object?)Builtins.getattr(fileobj, "name", "") : (object?)os_.fspath(filename);
+                object name = displayName is string or PyBytes ? displayName : "";
+                string streamMode = mode[0] + "b";
+                Stream raw = fileobj != null ? new PyObjectStream(fileobj, leaveOpen: true) :
+                    StreamOps.OpenFile(os_.__path(name), streamMode);
+                try
+                {
+                    if (mode[0] == 'r') return (new GzipReaderStream(raw), name, "rb");
+                    return (CreateWriter(raw, name, level, mtime), name, "wb");
+                }
+                catch { raw.Dispose(); throw; }
+            }
+        }
+
         static PyBinaryFile OpenWriter(object filename, string mode, long level)
         {
             bool pathLike = filename is string or PyBytes or Typhon.Runtime.Path ||
@@ -146,14 +194,19 @@ namespace Typhon.Stdlib
             Stream destination = fileLike ? new PyObjectStream(filename, leaveOpen: true) : StreamOps.OpenFile(os_.__path(name), mode);
             try
             {
-                if (level is < -1 or > 9) throw new ArgumentException("Invalid initialization option");
-                WriteHeader(destination, name, level);
-                return new GzipWriterFile(new GzipWriterStream(destination, (int)level), name);
+                return new GzipWriterFile(CreateWriter(destination, name, level, mtime: null), name);
             }
             catch { destination.Dispose(); throw; }
         }
 
-        static void WriteHeader(Stream destination, object name, long level)
+        static GzipWriterStream CreateWriter(Stream destination, object name, long level, object? mtime)
+        {
+            if (level is < -1 or > 9) throw new ArgumentException("Invalid initialization option");
+            WriteHeader(destination, name, level, mtime);
+            return new GzipWriterStream(destination, (int)level);
+        }
+
+        static void WriteHeader(Stream destination, object name, long level, object? mtime)
         {
             if (!destination.CanWrite) throw io.Unsupported("write");
             ReadOnlySpan<byte> filename;
@@ -168,15 +221,85 @@ namespace Typhon.Stdlib
 
             Span<byte> header = stackalloc byte[10] { 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 };
             if (!filename.IsEmpty) header[3] = 8;
-            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            if (now is >= 0 and <= uint.MaxValue)
-                BinaryPrimitives.WriteUInt32LittleEndian(header[4..8], (uint)now);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[4..8], HeaderTimestamp(mtime));
             header[8] = level == 9 ? (byte)2 : level == 1 ? (byte)4 : (byte)0;
             destination.Write(header);
             if (!filename.IsEmpty)
             {
                 destination.Write(filename);
                 destination.WriteByte(0);
+            }
+        }
+
+        /// <summary>A streaming gzip decoder with uncompressed positions and rewind on seekable inputs.</summary>
+        sealed class GzipReaderStream : Stream
+        {
+            readonly Stream _source;
+            readonly long _start;
+            GZipStream _decoder;
+            long _position;
+            bool _closed;
+
+            public GzipReaderStream(Stream source)
+            {
+                _source = source;
+                _start = source.CanSeek ? source.Position : 0;
+                _decoder = new GZipStream(source, CompressionMode.Decompress, leaveOpen: true);
+            }
+
+            public override bool CanRead => !_closed;
+            public override bool CanWrite => false;
+            public override bool CanSeek => !_closed && _source.CanSeek;
+            public override long Length => throw io.Unsupported("length");
+            public override long Position { get => _position; set => Seek(value, SeekOrigin.Begin); }
+            public override void Flush() { }
+            public override void Write(byte[] buffer, int offset, int count) => throw io.Unsupported("not writable");
+            public override void SetLength(long value) => throw io.Unsupported("truncate");
+
+            public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+            public override int Read(Span<byte> buffer)
+            {
+                int count;
+                try { count = _decoder.Read(buffer); }
+                catch (InvalidDataException error) { throw new BadGzipFile(error.Message); }
+                _position += count;
+                return count;
+            }
+
+            public override long Seek(long offset, SeekOrigin origin)
+            {
+                if (_closed) throw new ObjectDisposedException(nameof(GzipFile));
+                Span<byte> discard = stackalloc byte[8192];
+                if (origin == SeekOrigin.End)
+                {
+                    while (Read(discard) != 0) { }
+                    offset = checked(_position + offset);
+                }
+                else if (origin == SeekOrigin.Current) offset = checked(_position + offset);
+                else if (origin != SeekOrigin.Begin) throw new ArgumentException("Invalid seek origin");
+                offset = Math.Max(offset, 0);
+
+                if (offset < _position)
+                {
+                    if (!CanSeek) throw io.Unsupported("seek");
+                    _source.Position = _start;
+                    _decoder.Dispose();
+                    _decoder = new GZipStream(_source, CompressionMode.Decompress, leaveOpen: true);
+                    _position = 0;
+                }
+                while (_position < offset && Read(discard[..(int)Math.Min(discard.Length, offset - _position)]) != 0) { }
+                return _position;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && !_closed)
+                {
+                    _closed = true;
+                    try { _decoder.Dispose(); }
+                    finally { _source.Dispose(); }
+                }
+                base.Dispose(disposing);
             }
         }
 

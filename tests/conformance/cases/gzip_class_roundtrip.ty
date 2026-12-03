@@ -1,0 +1,16 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from gzip import GzipFile
+
+buffer = io.BytesIO()
+with GzipFile(None, "wb", 6, buffer, mtime=17) as writer:
+    print("write", writer.write(b"abc"), writer.tell())
+print("header", int.from_bytes(buffer.getvalue()[4:8], "little"), not buffer.closed)
+
+buffer.seek(0)
+with GzipFile(fileobj=buffer, mode="rb") as reader:
+    print("prefix", reader.read(2), reader.tell())
+    print("rewind", reader.seek(0), reader.read())
+print("borrowed", not buffer.closed)

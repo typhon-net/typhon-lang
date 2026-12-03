@@ -1,0 +1,29 @@
+from typing import Any
+from types import TracebackType
+
+
+def attach(value: Any, traceback: TracebackType):
+    return value.with_traceback(traceback)
+
+
+def clear(value: Any):
+    return value.with_traceback(None)
+
+
+try:
+    raise ValueError("source")
+except ValueError as caught:
+    trace = caught.__traceback__
+
+error = SyntaxError("problem", ("original.py", 1, 2, "example\n"))
+replace = error.with_traceback
+print("saved attach", replace(trace) is error, error.__traceback__ is trace)
+try:
+    print("direct clear", clear(error) is error, error.__traceback__ is None)
+except Exception as failure:
+    print("direct clear failure", type(failure).__name__)
+try:
+    print("direct attach", attach(error, trace) is error, error.__traceback__ is trace)
+except Exception as failure:
+    print("direct attach failure", type(failure).__name__)
+print("saved clear", replace(None) is error, error.__traceback__ is None)

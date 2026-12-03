@@ -1,0 +1,6 @@
+fields custom False 4 True
+slots True True True True
+attrs True True True True True True
+call (b'encoded', 1) ('decoded', 2) (b'encoded', 1) ('decoded', 2)
+mutable True True
+defaults None None None None None True

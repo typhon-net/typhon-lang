@@ -1,0 +1,14 @@
+#:pylib-source string,string.templatelib
+import string
+import string.templatelib
+from string import templatelib as child
+from string.templatelib import Interpolation, Template as InterpolationTemplate
+
+value = 7
+template = t"hello {value}"
+print(string.templatelib is child)
+print(type(template) is InterpolationTemplate, type(template.interpolations[0]) is Interpolation)
+print(string.Template is InterpolationTemplate)
+print(child.convert("text", "r"), child.Template("plain").strings)
+
+print(string.templatelib.convert("qualified", "r"))

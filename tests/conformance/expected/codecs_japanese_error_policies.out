@@ -1,0 +1,30 @@
+cp932
+decode policies True AZ A\x82Z\x82 True
+encode policies 413f3f5a 415a 415c5530303031663630305c5530303031663630335a 41825a
+lazy lookup AZ 415a
+decode first cp932 41825a82 1 2 illegal multibyte sequence
+decode next True edited 6368616e676564 3 4 incomplete multibyte sequence 2
+decode callbacks AXZY
+encode first cp932 5 1 2 illegal multibyte sequence
+encode next True edited changed 3 4 illegal multibyte sequence 2
+encode callbacks 4182a0ff5a
+retry x 2 True
+decode index decoding error handler must return (str, int) tuple
+encode index encoding error handler must return (str, int) tuple
+decode bounds position -97 from error handler out of bounds
+encode replacement True 1 2 illegal multibyte sequence
+shift_jis
+decode policies True AZ A\x82Z\x82 True
+encode policies 413f3f5a 415a 415c5530303031663630305c5530303031663630335a 41825a
+lazy lookup AZ 415a
+decode first shift_jis 41825a82 1 2 illegal multibyte sequence
+decode next True edited 6368616e676564 3 4 incomplete multibyte sequence 2
+decode callbacks AXZY
+encode first shift_jis 5 1 2 illegal multibyte sequence
+encode next True edited changed 3 4 illegal multibyte sequence 2
+encode callbacks 4182a0ff5a
+retry x 2 True
+decode index decoding error handler must return (str, int) tuple
+encode index encoding error handler must return (str, int) tuple
+decode bounds position -97 from error handler out of bounds
+encode replacement True 1 2 illegal multibyte sequence

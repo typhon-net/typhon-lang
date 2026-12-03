@@ -49,6 +49,7 @@ namespace Typhon.Stdlib
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Linq;
+    using System.Numerics;
     using System.Runtime.CompilerServices;
     using System.Text;
     using Typhon.Runtime;
@@ -237,7 +238,7 @@ namespace Typhon.Stdlib
         static FrameSummary ToFrame(object? x) => x switch
         {
             FrameSummary f => f,
-            ITuple t when t.Length == 4 => new FrameSummary(Builtins.str(t[0]), Convert.ToInt64(t[1]), Builtins.str(t[2]), line: t[3] as string),
+            ITuple t when t.Length == 4 => new FrameSummary(Builtins.str(t[0]), Builtins.ToClrInt64(t[1]), Builtins.str(t[2]), line: t[3] as string),
             _ => throw new InvalidCastException("expected a FrameSummary or a (filename, lineno, name, line) tuple"),
         };
 
@@ -393,6 +394,25 @@ namespace Typhon.Stdlib
         /// </summary>
         internal sealed class TracebackException : IPyRepr
         {
+            // Metadata can cross a CLR boundary and retain a machine integer even
+            // when the Python program uses arbitrary-precision integers.
+            static bool SyntaxInteger(object? value, out BigInteger integer)
+            {
+                switch (Builtins.IntegerValue(value))
+                {
+                    case BigInteger n: integer = n; return true;
+                    case long n: integer = n; return true;
+                    case int n: integer = n; return true;
+                    case uint n: integer = n; return true;
+                    case ulong n: integer = n; return true;
+                    case short n: integer = n; return true;
+                    case ushort n: integer = n; return true;
+                    case byte n: integer = n; return true;
+                    case sbyte n: integer = n; return true;
+                    case bool n: integer = n ? BigInteger.One : BigInteger.Zero; return true;
+                    default: integer = BigInteger.Zero; return false;
+                }
+            }
             readonly Exception _exc;
             public readonly Type exc_type;
             public readonly string exc_type_str;
@@ -440,11 +460,25 @@ namespace Typhon.Stdlib
                         int lead = stripped.Length - stripped.TrimStart().Length;
                         stripped = stripped.Trim();
                         result.Add($"    {stripped}\n");
-                        if (se.offset is long off && off >= 1)
+                        if (SyntaxInteger(se.offset, out var off) && off >= 1)
                         {
-                            long col = Math.Max(0, off - 1 - lead);
-                            long width = se.end_offset is long eo && se.end_lineno is long el && Equals(el, se.lineno) && eo > off ? eo - off : 1;
-                            result.Add("    " + new string(' ', (int)Math.Min(col, stripped.Length)) + new string('^', (int)Math.Max(1, width)) + "\n");
+                            // Bound before converting to int or allocating strings. An empty
+                            // source line never permits a wide column or caret range.
+                            BigInteger bound = (BigInteger)lead + stripped.Length + 1;
+                            off = BigInteger.Min(off, bound);
+                            BigInteger col = off - 1 - lead;
+                            if (col >= 0)
+                            {
+                                int column = (int)BigInteger.Min(col, stripped.Length);
+                                BigInteger width = BigInteger.One;
+                                if (SyntaxInteger(se.end_offset, out var end) &&
+                                    SyntaxInteger(se.end_lineno, out var endLine) &&
+                                    SyntaxInteger(se.lineno, out var line) && endLine == line && end > off)
+                                    width = BigInteger.Min(end, bound) - off;
+                                int available = Math.Max(1, stripped.Length - column);
+                                int count = (int)BigInteger.Min(BigInteger.Max(width, BigInteger.One), available);
+                                result.Add("    " + new string(' ', column) + new string('^', count) + "\n");
+                            }
                         }
                     }
                     string m = se.msg == null ? "" : Builtins.str(se.msg);

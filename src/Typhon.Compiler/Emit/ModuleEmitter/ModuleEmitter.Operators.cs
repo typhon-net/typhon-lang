@@ -96,6 +96,15 @@ namespace Typhon.Compiler.Emit
         static bool MatchingSetOperands(string left, string right) =>
             IsSetType(left) && IsSetType(right) && GenericArg(left) == GenericArg(right);
 
+        static (string Key, bool Matching) DictUnionShape(string left, string right)
+        {
+            var leftTypes = DictTypes(left);
+            var rightTypes = DictTypes(right);
+            string key = leftTypes?[0] == rightTypes?[0] ? leftTypes?[0] ?? "dynamic" : "dynamic";
+            bool matching = leftTypes != null && rightTypes != null && leftTypes.SequenceEqual(rightTypes);
+            return (key, matching);
+        }
+
         /// <summary>An operand of arithmetic: an int literal is a long, unless the other side is a narrower .NET integer.</summary>
         string Operand(Expr e, Expr other) => IsIntLiteral(e) && !IsSmallInt(InferType(other)) ? EmitValue(e) : EmitExpr(e);
 
@@ -218,7 +227,12 @@ namespace Typhon.Compiler.Emit
                     return $"{Rt(b.Op == "-" ? "sub" : b.Op == "|" ? "or_" : b.Op == "&" ? "and_" : "xor_")}((object){Paren(l)}, (object){Paren(r)})";
                 return $"{Rt(b.Op == "-" ? "set_sub" : b.Op == "|" ? "set_or" : b.Op == "&" ? "set_and" : "set_xor")}({l}, {r})";
             }
-            if (b.Op == "|" && IsDictType(lType) && IsDictType(rType)) return $"{Rt("dict_or")}({l}, {r})";
+            if (b.Op == "|" && IsDictType(lType) && IsDictType(rType))
+            {
+                var (key, matching) = DictUnionShape(lType, rType);
+                return matching ? $"{Rt("dict_or")}({l}, {r})"
+                    : $"{Rt("dict_or_as")}<{key}>((object?){Paren(l)}, (object?){Paren(r)})";
+            }
             // (1, 2) + (3,): tuples of fixed shape concatenate into a tuple of the combined shape
             // tuples as sequences: a PyTuple involved, or a result too long for a record tuple
             if ((b.Op == "+" || b.Op == "*") && InferType(b) is string tupleResult && tupleResult.StartsWith(PyTuplePrefix))

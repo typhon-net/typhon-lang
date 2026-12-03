@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+import logging
+
+mapping = {"name": "alpha", "cost": 2.25}
+message = "%(name)s=%(cost).1f"
+record = logging.LogRecord("audit.mapping", logging.INFO, "unit.py", 1, message, (mapping,), None)
+print(record.args is mapping, record.getMessage())
+
+empty: dict[str, int] = {}
+record = logging.LogRecord("audit.mapping", logging.INFO, "unit.py", 2, "%r", (empty,), None)
+print(record.args is empty, record.getMessage())
+
+record = logging.LogRecord("audit.mapping", logging.INFO, "unit.py", 3, "%r/%04d", ("alpha", 7), None)
+print(record.getMessage())
+
+stream = io.StringIO()
+logger = logging.getLogger("audit.mapping")
+logger.setLevel(logging.INFO)
+logger.propagate = False
+logger.addHandler(logging.StreamHandler(stream))
+logger.info(message, mapping)
+print(repr(stream.getvalue()))

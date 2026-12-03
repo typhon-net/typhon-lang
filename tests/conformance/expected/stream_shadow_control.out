@@ -1,0 +1,5 @@
+value before class False
+value after True True b'A'
+property before True
+property setattr True False A
+property assign True False B b'Z'

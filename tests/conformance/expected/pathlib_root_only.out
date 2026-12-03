@@ -1,0 +1,5 @@
+assets/cache/café.txt café.txt café .txt ('assets', 'cache', 'café.txt')
+['a.txt', 'raw.dat', 'sub']
+['a.txt']
+['a.txt', 'sub/b.txt']
+b'beta'

@@ -1,0 +1,7 @@
+constants 52 Abc Def
+template second $ 7 $unknown
+identifiers True ['name', 'value', 'unknown']
+missing unknown
+formatter    7 example
+parts [('prefix ', 'name', '>3', 'r'), (' suffix', None, None, None)]
+separate False ('plain',)

@@ -1,0 +1,8 @@
+mixed mutable bytearray(b'A')
+mixed none None
+typed 1 one
+typed 2 two
+rebind bytes b'B'
+rebind none None
+arity ok
+arity error

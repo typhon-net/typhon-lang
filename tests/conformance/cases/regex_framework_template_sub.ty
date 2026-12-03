@@ -1,0 +1,46 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import re
+
+pattern = re.compile(r"(?P<label>a)?(b)")
+replacement = r"\g<2>7|$\g<label>|$$|$&|\g<0>|\n"
+print(repr(pattern.sub(replacement, "ab b")))
+print(repr(pattern.subn(replacement, "ab b")))
+print(repr(pattern.sub(replacement, "ab b", count=1)))
+print(repr(pattern.sub(replacement, "ab b", count=-1)))
+print(repr(pattern.sub(replacement, "ab b", count=2147483648)))
+
+dollars = "$&" + "$" + "{2}$$$1"
+for literal in (dollars, "", dollars):
+    print(repr(re.sub("x", literal, "x-x")))
+
+numeric = r"[\g<0>/\2/$1]"
+print(pattern.sub(numeric, "ab"))
+print(pattern.sub(numeric, "ab b"))
+print(pattern.sub(numeric, "ab😀b", count=2))
+print(pattern.sub(numeric, "b ab"))
+
+empty = re.compile("")
+print(empty.sub("-", "ab"))
+print(empty.subn("", "ab"))
+print(empty.sub("-", "a😀b", count=3))
+print(empty.sub("-", "a😀b"))
+print(re.sub(r"(?=b)", "-", "abb"))
+print(re.sub(r"(?=.)", "-", "😀B", count=2))
+
+binary = re.compile(rb"(?P<label>\xff)?(B)")
+byte_replacement = rb"\g<label>$\g<2>7\g<0>"
+print(binary.sub(byte_replacement, b"\xffB B"))
+print(binary.subn(byte_replacement, b"\xffB B"))
+print(re.sub(b"B", rb"$&\$", b"\xffB B", count=1))
+print(re.compile(b"").sub(b"-", b"\xffB"))
+print(re.compile(b"").subn(b"", b"\xffB"))
+
+for bad in (r"\9", r"\q"):
+    try:
+        re.compile("z").sub(bad, "no matches", count=-1)
+    except re.error:
+        print("template error")
+print(pattern.sub(lambda match: match.group(0).upper(), "ab b", count=1))
+print(binary.subn(lambda match: match.group(0).lower(), b"\xffB B", count=1))

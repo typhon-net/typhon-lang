@@ -254,6 +254,10 @@ namespace Typhon.Compiler.Emit
             if (_renames.TryGetValue(id, out var renamed)) return Esc(renamed);
             if (_baseInitializerArguments != null && _baseInitializerArguments.TryGetValue(id, out var argument)) return argument;
             if (IsLocal(id)) return Esc(id);
+            // The first class-body binding reads the enclosing module, not its own CLR field.
+            if (!_m.IsGdScript && _m.RuntimeCodeMode == null && _classFieldInitializer &&
+                id == _firstClassFieldGlobal && _moduleFieldNames.Contains(id))
+                return ModuleClassName(_m) + "." + Esc(id);
             if (_m.RuntimeCodeMode != null && _m.RuntimeBindings.Contains(id))
                 return $"__typhon_execution.{(AtRuntimeModuleScope ? "Local" : "Global")}[{CsString(id)}]";
             if (ConditionalStarBinding(n)) return $"{ModuleObject(_m)}.ReadGlobal({CsString(id)})";
@@ -557,6 +561,8 @@ namespace Typhon.Compiler.Emit
                         if (IsSourceTypingAny(stdPy) || !preserveClrType && stdMeta == RuntimeTypingAnyType) return "dynamic";
                         if (StdlibTypeCode(stdMeta, stdPy) is string stdName) return stdName;
                     }
+                    if (!_m.IsGdScript && ImportedTypeGlobal(n))
+                        return ImplicitDynamic(at, $"annotation '{n.Id}' (type supplied by a module value)");
                     // An annotation can be a value computed by the enclosing Python module.
                     if (!IsLocal(n.Id) && _m.Globals.Contains(n.Id)) return "dynamic";
                     return QualifiedProjectImport(n.Id) ?? Esc(n.Id);
@@ -585,6 +591,8 @@ namespace Typhon.Compiler.Emit
                         if (IsSourceTypingAny(stdPy) || !preserveClrType && stdMeta == RuntimeTypingAnyType) return "dynamic";
                         if (StdlibTypeCode(stdMeta, stdPy) is string stdName) return stdName;
                     }
+                    if (!_m.IsGdScript && ImportedTypeGlobal(a))
+                        return ImplicitDynamic(at, $"annotation '{dotted}' (type supplied by a module value)");
                     return (stdPy == null ? null : ProjectModuleMember(dotted)) ?? StdlibNestedType(dotted) ?? string.Join(".", dotted.Split('.').Select(Esc));
                 }
                 case SubscriptExpr s:

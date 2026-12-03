@@ -1,0 +1,13 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+#:pylib
+#:pylib-source encodings.utf_8
+import encodings
+from encodings import normalize_encoding, utf_8 as selected
+from encodings import utf_8
+
+child_file = (getattr(selected, "__file__", "") or "").replace("\\", "/")
+print("same", selected is utf_8)
+print("child", child_file.endswith("/encodings/utf_8.py"))
+print("parent", normalize_encoding("  utf---8 "))

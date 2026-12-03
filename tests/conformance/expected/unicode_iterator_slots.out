@@ -1,0 +1,13 @@
+selected utf8 slots True True
+utf-8 untouched True True
+utf-8 live getters True True
+utf-8 first 2a True
+utf-8 saved instance ['2a', '21'] ['!']
+utf-8 empty encoder slot
+utf-8 empty decoder slot
+utf-16 untouched True True
+utf-16 live getters True True
+utf-16 first 2a True
+utf-16 saved instance ['2a', '21'] ['!']
+utf-16 empty encoder slot
+utf-16 empty decoder slot

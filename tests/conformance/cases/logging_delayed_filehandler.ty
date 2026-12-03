@@ -1,0 +1,42 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import logging
+import os
+import tempfile
+
+record = logging.LogRecord("file.probe", logging.INFO, "probe.py", 1, "message", (), None)
+previous = logging.raiseExceptions
+logging.raiseExceptions = False
+try:
+    with tempfile.TemporaryDirectory() as directory:
+        parent = os.path.join(directory, "missing-parent")
+        path = os.path.join(parent, "probe.log")
+        handler = logging.FileHandler(path, delay=True, encoding="utf-8")
+        print("delayed", handler.stream is None)
+        try:
+            try:
+                handler.handle(record)
+            except Exception:
+                print("open error escaped")
+            else:
+                print("open error contained", handler.stream is None)
+
+            try:
+                eager = logging.FileHandler(path, encoding="utf-8")
+            except FileNotFoundError:
+                print("eager error escaped")
+            else:
+                print("eager error missing")
+                eager.close()
+
+            os.mkdir(parent)
+            handler.handle(record)
+            print("retry open", handler.stream is not None)
+        finally:
+            handler.close()
+
+        with open(path, encoding="utf-8") as file:
+            print("record", repr(file.read()))
+finally:
+    logging.raiseExceptions = previous

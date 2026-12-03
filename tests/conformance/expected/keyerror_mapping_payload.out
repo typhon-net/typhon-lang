@@ -1,0 +1,13 @@
+string True 'unknown' 'unknown' KeyError('unknown') True True
+quoted True "it's quoted" "it's quoted" KeyError("it's quoted") True True
+string digit True '12' '12' KeyError('12') True True
+integer True 12 12 KeyError(12) True True
+boolean True False False KeyError(False) True True
+tuple True ('left', 2) ('left', 2) KeyError(('left', 2)) True True
+none True None None KeyError(None) True True
+object True marker-value marker-value KeyError(marker-value) True True
+layered True 'unknown' 'unknown' KeyError('unknown') True True
+present 1 5 8
+direct display 'direct'
+direct reassignment updated 'updated' KeyError('updated')
+typed display 'missing'

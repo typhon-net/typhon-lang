@@ -1,0 +1,11 @@
+CP932 cp932 True 0xff5e 0xff5e 4182a05a 4182a05a 4182a05a
+MS--Kanji cp932 True 0xff5e 0xff5e 4182a05a 4182a05a 4182a05a
+Windows.31J cp932 True 0xff5e 0xff5e 4182a05a 4182a05a 4182a05a
+932 cp932 True 0xff5e 0xff5e 4182a05a 4182a05a 4182a05a
+shift_jis shift_jis True 0x301c 0x301c 4182a05a 4182a05a 4182a05a
+S.JIS shift_jis True 0x301c 0x301c 4182a05a 4182a05a 4182a05a
+x-mac-japanese shift_jis True 0x301c 0x301c 4182a05a 4182a05a 4182a05a
+utf8 e38182 True
+cp437 True
+cp1252 hole charmap 0 1 character maps to <undefined>
+unknown lookup

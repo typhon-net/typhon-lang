@@ -1,0 +1,31 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+#:pylib .
+
+import class_descriptor_provider as provider
+from class_descriptor_provider import Imported
+
+
+class _Value:
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return owner.label + ":class"
+        return owner.label + ":instance"
+
+
+_Value = _Value()
+
+
+class Local:
+    label = "local"
+    value = _Value
+    count = 3
+
+
+local_value = Local.value
+imported_value = Imported.value
+qualified_value = provider.Imported.value
+print(local_value, imported_value, qualified_value)
+print(Local.count, Imported.count)
+print(getattr(Local, "value"), getattr(Imported, "value"))
+print(Local.__dict__["value"] is _Value, Imported.__dict__["value"] is provider._Value)

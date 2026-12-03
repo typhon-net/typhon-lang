@@ -14,6 +14,7 @@ namespace Typhon.Stdlib
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Linq;
     using System.Numerics;
     using System.Runtime.CompilerServices;
@@ -123,6 +124,7 @@ namespace Typhon.Stdlib
         internal sealed class Pattern : IPyRepr
         {
             const int CompileFindAllAfterMatches = 16_384;
+            const int MaxCachedReplacementLength = 256;
 
             public readonly string pattern;
             public readonly long flags;
@@ -134,6 +136,9 @@ namespace Typhon.Stdlib
             NetRegex? _anchored, _full;
             NetRegex? _compiledFindAll;
             long _interpretedFindAllMatches;
+            CachedReplacement? _cachedReplacement;
+
+            sealed record CachedReplacement(string Source, Template Template, string FrameworkText);
 
             public Pattern(string pattern, long flags, bool binary = false)
             {
@@ -258,18 +263,48 @@ namespace Typhon.Stdlib
             public List<PyTuple<string>> __findall_t(string @string, long pos = 0, long? endpos = null) =>
                 All(@string, pos, endpos).Select(m => new PyTuple<string>(Enumerable.Range(1, (int)groups).Select(g => m.Groups[g].Value).ToArray())).ToList();
 
-            public string sub(string repl, string @string, long count = 0) => subn(repl, @string, count).Item1;
-            public string sub(Func<Match, string> repl, string @string, long count = 0) => subn(repl, @string, count).Item1;
-            public (string, long) subn(string repl, string @string, long count = 0)
+            public string sub(string repl, string @string, long count = 0)
             {
-                var template = Template.Parse(repl, this);
-                return Substitute((output, match, _) => template.Append(output, match), @string, count);
+                if (repl != null && repl.AsSpan().IndexOfAny('\\', '$') < 0)
+                {
+                    if (count < 0) return @string;
+                    if (CanUseFrameworkReplacement(@string, count))
+                        return _search.Replace(@string, repl, count == 0 ? -1 : (int)count);
+                    return subn(repl, @string, count).Item1;
+                }
+
+                var cached = Volatile.Read(ref _cachedReplacement);
+                if (cached?.Source != repl) cached = null;
+                var template = cached?.Template ?? Template.Parse(repl, this);
+                if (count < 0) return @string;
+                if (CanUseFrameworkReplacement(@string, count))
+                {
+                    string? replacement = cached?.FrameworkText ?? template.FrameworkReplacement(_search);
+                    if (replacement != null)
+                    {
+                        if (cached == null && template.CanCache && repl.Length <= MaxCachedReplacementLength)
+                            Volatile.Write(ref _cachedReplacement, new CachedReplacement(repl, template, replacement));
+                        return _search.Replace(@string, replacement, count == 0 ? -1 : (int)count);
+                    }
+                }
+                return Substitute(template, @string, count).Item1;
             }
+
+            // Replace advances by one UTF-16 code unit after an empty match. All filters out positions inside pairs.
+            static bool CanUseFrameworkReplacement(string text, long count) =>
+                count <= int.MaxValue && text != null && StringOffsets.CountCodePoints(text) == text.Length;
+
+            public string sub(Func<Match, string> repl, string @string, long count = 0) => subn(repl, @string, count).Item1;
+            public (string, long) subn(string repl, string @string, long count = 0) =>
+                Substitute(Template.Parse(repl, this), @string, count);
             public (string, long) subn(Func<Match, string> repl, string @string, long count = 0) =>
                 Substitute((output, match, offsets) => output.Append(repl(new Match(match, this, @string, 0, null, offsets))), @string, count);
             public string sub(object repl, string @string, long count = 0) => subn(repl, @string, count).Item1;
             public (string, long) subn(object repl, string @string, long count = 0) =>
                 subn(match => (string?)Builtins.__invoke(repl, [match]) ?? "", @string, count);
+
+            (string, long) Substitute(Template template, string s, long count) =>
+                Substitute((output, match, _) => template.Append(output, match), s, count);
 
             (string, long) Substitute(Action<StringBuilder, NetMatch, StringOffsets> appendReplacement, string s, long count)
             {
@@ -350,7 +385,8 @@ namespace Typhon.Stdlib
             public BytesMatch? search(PyBytes @string, long pos = 0, long? endpos = null) => Wrap(_pattern.search(RegexText(@string), pos, endpos), @string);
             public BytesMatch? match(PyBytes @string, long pos = 0, long? endpos = null) => Wrap(_pattern.match(RegexText(@string), pos, endpos), @string);
             public BytesMatch? fullmatch(PyBytes @string, long pos = 0, long? endpos = null) => Wrap(_pattern.fullmatch(RegexText(@string), pos, endpos), @string);
-            public PyBytes sub(PyBytes repl, PyBytes @string, long count = 0) => subn(repl, @string, count).Item1;
+            public PyBytes sub(PyBytes repl, PyBytes @string, long count = 0) =>
+                PyBytes.Latin1(_pattern.sub(RegexText(repl), RegexText(@string), count));
             public (PyBytes, long) subn(PyBytes repl, PyBytes @string, long count = 0)
             {
                 var (result, replaced) = _pattern.subn(RegexText(repl), RegexText(@string), count);
@@ -493,6 +529,7 @@ namespace Typhon.Stdlib
         sealed class Template
         {
             readonly List<object> _parts = new List<object>(); // string or int (group number)
+            public bool CanCache { get; private set; } = true;
 
             public static Template Parse(string repl, Pattern p)
             {
@@ -509,7 +546,15 @@ namespace Typhon.Stdlib
                         int close = repl.IndexOf('>', i + 2);
                         if (close < 0) throw new PatternError("missing >, unterminated name", repl, i);
                         string name = repl.Substring(i + 2, close - i - 2);
-                        int g = int.TryParse(name, out var num) ? num : p.groupindex.TryGetValue(name, out var gi) ? (int)gi : throw new IndexOutOfRangeException($"unknown group name '{name}'");
+                        // Names depend on the mutable group map. Nondecimal spellings may depend on the current culture.
+                        if (name.AsSpan().IndexOfAnyExceptInRange('0', '9') >= 0) t.CanCache = false;
+                        if (!int.TryParse(name, out int g))
+                        {
+                            t.CanCache = false;
+                            if (!p.groupindex.TryGetValue(name, out long index))
+                                throw new IndexOutOfRangeException($"unknown group name '{name}'");
+                            g = (int)index;
+                        }
                         if (g > p.groups) throw new PatternError($"invalid group reference {g}", repl, i);
                         Flush(); t._parts.Add(g);
                         i = close;
@@ -542,6 +587,29 @@ namespace Typhon.Stdlib
                 }
                 Flush();
                 return t;
+            }
+
+            public string? FrameworkReplacement(NetRegex regex)
+            {
+                if (_parts.Count == 0) return "";
+                if (_parts.Count == 1 && _parts[0] is string only)
+                    return only.Replace("$", "$$", StringComparison.Ordinal);
+
+                var output = new StringBuilder();
+                foreach (var part in _parts)
+                {
+                    if (part is string literal)
+                    {
+                        output.Append(literal.Replace("$", "$$", StringComparison.Ordinal));
+                    }
+                    else
+                    {
+                        int group = (int)part;
+                        if (group < 0 || regex.GroupNameFromNumber(group).Length == 0) return null;
+                        output.Append("$").Append('{').Append(group.ToString(CultureInfo.InvariantCulture)).Append('}');
+                    }
+                }
+                return output.ToString();
             }
 
             public void Append(StringBuilder output, NetMatch match)

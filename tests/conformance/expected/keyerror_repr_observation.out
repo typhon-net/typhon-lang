@@ -1,0 +1,5 @@
+caught 0
+args True 0
+str key-1 1
+repr KeyError(key-2) 2
+reassigned 'updated' KeyError('updated') 2

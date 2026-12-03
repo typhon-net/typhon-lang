@@ -127,8 +127,34 @@ internal static class CliCompiler
         bool useSourceFallback = false;
         bool preferPinnedSource = false;
         string bundledLib = Path.Combine(AppContext.BaseDirectory, "Lib");
+        var explicitSourceBackends = new HashSet<string>(StringComparer.Ordinal);
         var sourceBackends = new HashSet<string>(StringComparer.Ordinal);
         bool ProvidedByTyphon(string name) => PyLib.ProvidedByTyphon(name, project.BigInts, sourceBackends.Contains(name));
+        bool ProbeSource(string path, string? marker = null)
+        {
+            if (File.Exists(path))
+            {
+                string text = ReadSource(path, output.Probes);
+                return marker == null || text.StartsWith(marker, StringComparison.Ordinal);
+            }
+            output.Probes.Add(new SourceProbe(path, null));
+            return false;
+        }
+
+        void IncludeInstalledSourceDependencies(string installedLibrary)
+        {
+            foreach (var (package, dependencies) in PyLib.InstalledPackageSourceDependencies)
+            {
+                if (!explicitSourceBackends.Contains(package)) continue;
+                var local = PyLib.SourceCandidates(dir, package, TyphonCompiler.FileExtension);
+                var bundled = PyLib.SourceCandidates(bundledLib, package, TyphonCompiler.FileExtension);
+                if (local.Any(candidate => ProbeSource(candidate.Path)) ||
+                    preferPinnedSource && bundled.Any(candidate => ProbeSource(candidate.Path, "# Source: CPython "))) continue;
+                var (initializer, _) = PyLib.SourceCandidates(installedLibrary, package).First();
+                if (ProbeSource(initializer)) sourceBackends.UnionWith(dependencies);
+            }
+        }
+
         ModuleInfo ReadModule(string path, string name, bool isPackage)
         {
             string source = ReadSource(path, output.Probes);
@@ -137,7 +163,8 @@ internal static class CliCompiler
                 if (!output.Packages.Any(x => string.Equals(x.Id, package.Id, StringComparison.OrdinalIgnoreCase))) output.Packages.Add(package);
             if (name == "__main__")
             {
-                sourceBackends.UnionWith(PyLib.SelectedSources(source));
+                explicitSourceBackends.UnionWith(PyLib.SelectedSources(source));
+                sourceBackends.UnionWith(explicitSourceBackends);
                 if (sourceBackends.Contains("typing"))
                     sourceBackends.UnionWith(["abc", "annotationlib", "collections.abc"]);
                 useSourceFallback = PyLib.Requested(source, dir, out var givenLib);
@@ -145,12 +172,17 @@ internal static class CliCompiler
                 if (useSourceFallback || sourceBackends.Count > 0)
                 {
                     pylib = PyLib.Resolve(givenLib, pyLibRoot);
-                    if (pylib != null) pylib = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pylib));
+                    if (pylib != null)
+                    {
+                        pylib = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pylib));
+                        IncludeInstalledSourceDependencies(pylib);
+                    }
                     if (pylib == null && useSourceFallback)
                         output.Messages.Add($"{path}: warning TY0102: #:pylib: no CPython standard library found (give #:pylib DIR or set TYPHON_PYLIB)");
                 }
             }
             var m = TyphonCompiler.Parse(path, source, name, "");
+            m.SourceBackendRequested = explicitSourceBackends.Contains(name);
             if (name == "__main__" && useSourceFallback && pylib != null)
                 foreach (var import in TyphonCompiler.Imports(m))
                 {
@@ -200,30 +232,42 @@ internal static class CliCompiler
             string parentName = dot < 0 ? "" : name[..dot];
             var parent = dot < 0 ? null : Discover(parentName);
             var bundled = PyLib.SourceCandidates(bundledLib, name, TyphonCompiler.FileExtension);
-            IEnumerable<(string Path, bool Package)> MarkedBundle(string marker)
-            {
-                foreach (var candidate in bundled)
-                {
-                    if (!File.Exists(candidate.Path))
-                        output.Probes.Add(new SourceProbe(candidate.Path, null));
-                    else if (ReadSource(candidate.Path, output.Probes).StartsWith(marker, StringComparison.Ordinal))
-                        yield return candidate;
-                }
-            }
+            IEnumerable<(string Path, bool Package)> MarkedBundle(string marker) =>
+                bundled.Where(candidate => ProbeSource(candidate.Path, marker));
             IEnumerable<(string Path, bool Package)> choices = PyLib.SourceCandidates(dir, name, TyphonCompiler.FileExtension);
-            if (preferPinnedSource && sourceBackends.Contains(name))
-                choices = choices.Concat(MarkedBundle("# Source: CPython "));
-            if (pylib != null && !sourceBackends.Contains(name) && !ProvidedByTyphon(name))
-                choices = choices.Concat(MarkedBundle("#:stdlib-managed"));
             // Keep submodules with the library package they belong to. Named selections
             // only reach the installed library for the named modules and their children.
             bool sourcePackage = pylib != null && parent?.IsPackage == true &&
                 parent.Path.StartsWith(Path.EndsInDirectorySeparator(pylib) ? pylib : pylib + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-            if (pylib != null && (useSourceFallback || sourceBackends.Contains(name) || sourcePackage) && !ProvidedByTyphon(name) &&
-                (dot < 0 || sourcePackage || parent == null && IsRuntimePackage(parentName)))
-                choices = choices.Concat(PyLib.SourceCandidates(pylib, name));
-            if (!ProvidedByTyphon(name))
-                choices = choices.Concat(bundled);
+            if (name is "string" or "string.templatelib")
+            {
+                // The complete string package uses the shipped source and keeps its native t-string value types.
+                // A named installed selection supplies both package files, with project-local candidates first.
+                if (name != "string" && parent?.IsPackage != true) return null;
+                bool installed = name == "string"
+                    ? !preferPinnedSource && (explicitSourceBackends.Contains(name) || explicitSourceBackends.Contains("string.templatelib"))
+                    : sourcePackage;
+                if (installed && pylib != null)
+                    choices = choices.Concat(PyLib.SourceCandidates(pylib, name));
+                else if (name == "string" || parent?.Path == Path.GetFullPath(Path.Combine(bundledLib, "string", "__init__.ty")))
+                    choices = choices.Concat(bundled);
+            }
+            else
+            {
+                if (preferPinnedSource && sourceBackends.Contains(name))
+                    choices = choices.Concat(MarkedBundle("# Source: CPython "));
+                if (pylib != null && !sourceBackends.Contains(name) && !ProvidedByTyphon(name))
+                    choices = choices.Concat(MarkedBundle("#:stdlib-managed"));
+                // An explicitly selected source package owns its directly imported
+                // child modules, including `from .child import Member`.
+                bool selectedSibling = sourcePackage && parent is { SourceBackendRequested: true };
+                if (pylib != null && (useSourceFallback || sourceBackends.Contains(name) || sourcePackage) &&
+                    (selectedSibling || !ProvidedByTyphon(name)) &&
+                    (dot < 0 || sourcePackage || parent == null && IsRuntimePackage(parentName)))
+                    choices = choices.Concat(PyLib.SourceCandidates(pylib, name));
+                if (!ProvidedByTyphon(name))
+                    choices = choices.Concat(bundled);
+            }
             foreach (var (candidate, package) in choices)
             {
                 if (File.Exists(candidate))
@@ -271,8 +315,11 @@ internal static class CliCompiler
                     else if (imported == null && IsRuntimePackage(name))
                     {
                         foreach (var alias in from.Names)
-                            if (alias.Name != "*" && !PyLib.ProvidesExport(name, alias.Name))
-                                Discover(name + "." + alias.Name);
+                        {
+                            string child = name + "." + alias.Name;
+                            if (alias.Name != "*" && !PyLib.ProvidesExport(name, alias.Name, explicitSourceBackends.Contains(child)))
+                                Discover(child);
+                        }
                     }
                 }
             }

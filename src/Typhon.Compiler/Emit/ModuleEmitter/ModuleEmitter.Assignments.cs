@@ -729,6 +729,29 @@ namespace Typhon.Compiler.Emit
             }
         }
 
+        bool NativeReadOnlyAssignment(AttributeExpr member)
+        {
+            string receiver = InferType(member.Target);
+            ClassDef source = member.Target is NameExpr { Id: "self" } && HasSelfInScope() ? _cls?.Def :
+                ClassKeyOfType(receiver, out _) is string key ? ClassDefOfKey(key) : null;
+            return source != null ? HasNativeBase(source, 0) : HasNativeDescriptor(DotNetMeta(receiver));
+
+            bool HasNativeDescriptor(string metadata) => metadata != null && IsNativePythonClass(metadata) &&
+                _r.GetMembers(metadata, member.Name).FirstOrDefault(candidate => !candidate.IsStatic)
+                    ?.IsNativeReadOnlyDescriptor == true;
+
+            bool HasNativeBase(ClassDef type, int depth)
+            {
+                if (depth > 20) return false;
+                var resolver = ClassDeclarationResolver(type);
+                foreach (var basis in type.Bases)
+                    if (resolver.ResolveBase(basis, out var parent, out var metadata) &&
+                        (parent != null ? HasNativeBase(parent, depth + 1) : HasNativeDescriptor(metadata)))
+                        return true;
+                return false;
+            }
+        }
+
         void EmitAssignToOther(Expr target, Expr value, Stmt stmt, string rawValue)
         {
             switch (target)
@@ -736,6 +759,7 @@ namespace Typhon.Compiler.Emit
                 case AttributeExpr at:
                 {
                     if (!_m.IsGdScript && (at.Name == "__class__" || UsesExceptionAttribute(at) || MetaclassMember(at, out _) || TypeObjectMember(at) ||
+                        NativeReadOnlyAssignment(at) ||
                         FunctionOfType(InferType(at.Target), out _, out _) || IsTypeParamType(InferType(at.Target)) ||
                         at.Name is ("__name__" or "__qualname__" or "__doc__") && IsUnknownType(InferType(at.Target))) ||
                         at.Target is NameExpr owner && IsClassArgument(owner.Id) || IsInstanceClassDefault(at) || InferType(at.Target) == LocalDataClassType)

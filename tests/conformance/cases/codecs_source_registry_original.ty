@@ -1,0 +1,17 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+#:pylib
+#:pylib-source codecs encodings.utf_8
+import codecs
+
+first = codecs.lookup("utf-8")
+from encodings import utf_8
+print("source", getattr(utf_8, "__file__", "").replace("\\", "/").endswith("/encodings/utf_8.py"))
+print("identity", first.encode is utf_8.encode, first.decode is utf_8.decode,
+      first.streamreader is utf_8.StreamReader, first.streamwriter is utf_8.StreamWriter,
+      first.incrementalencoder is utf_8.IncrementalEncoder,
+      first.incrementaldecoder is utf_8.IncrementalDecoder)
+print("native", codecs.decode(codecs.encode("café", "utf-8"), "utf-8"))
+
+print("descriptor", type(first) is codecs.CodecInfo)

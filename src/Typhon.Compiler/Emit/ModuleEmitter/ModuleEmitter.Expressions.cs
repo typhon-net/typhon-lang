@@ -466,6 +466,40 @@ namespace Typhon.Compiler.Emit
                 DerivesFrom(subclass, cls));
         }
 
+        bool SourceClassDescriptorReceiver(AttributeExpr member, out string receiver)
+        {
+            receiver = null;
+            if (_m.IsGdScript || IsAttributeStore(member) || DottedName(member.Target) is not string dotted ||
+                IsLocal(dotted.Split('.')[0]) || !TryResolveType(dotted, 0, out _, out var owner) || owner == null ||
+                !TryTypeExpr(member.Target, out var type) ||
+                ClassVariableOwner(owner, member.Name) is not ClassDef declaringClass)
+                return false;
+
+            var module = _p.DeclaringModule(declaringClass);
+            string fieldType;
+            if (_cls?.Def == declaringClass && _cls.FieldTypes.TryGetValue(member.Name, out var localType))
+                fieldType = localType;
+            else if (module != null && Ti != null &&
+                Ti.Fields.TryGetValue(TypeInference.ClassKey(module, declaringClass.Name), out var fields) &&
+                fields.TryGetValue(member.Name, out var observedType))
+                fieldType = observedType;
+            else
+                return false;
+
+            // Python binds the value of the field before reading it on the class.
+            if (fieldType is not ("dynamic" or "object" or "object?"))
+            {
+                var resolver = ClassDeclarationResolver(declaringClass);
+                if (resolver.ClassKeyOfType(fieldType?.TrimEnd('?'), out _) is not string descriptorKey ||
+                    resolver.ClassDefOfKey(descriptorKey) is not ClassDef descriptor ||
+                    !ClassDeclarationResolver(descriptor).DefinesInHierarchy(descriptor, "__get__"))
+                    return false;
+            }
+
+            receiver = ClassTypeValue(type, owner);
+            return true;
+        }
+
         /// <summary>
         /// A standard module or one of the runtime's classes used as a value (hasattr(os, "sep"), getattr(math, name),
         /// {weakref.ref: ...}): the module object (sys.modules' kind) or the type object; null for anything else. (Where a
@@ -852,6 +886,13 @@ namespace Typhon.Compiler.Emit
         bool UsesBuiltinLength(AttributeExpr member) => !_m.IsGdScript && member.Name == "__len__" &&
             (IsPythonContainer(InferType(member.Target)) || TupleElementTypes(InferType(member.Target)) != null);
 
+        bool UsesObjectDescriptorLookup(AttributeExpr member) =>
+            member.Name is "__repr__" or "__dir__" or "__new__" or "__getnewargs__" && !IsAttributeStore(member) &&
+            member.Target is not CallExpr { Func: NameExpr { Id: "super" } };
+
+        bool UsesClassOrStateAttributeLookup(AttributeExpr member) =>
+            member.Name is "__mro__" or "__bases__" or "__getstate__" or "__dataclass_params__" && !IsAttributeStore(member);
+
         string EmitAttribute(AttributeExpr a, bool allowMethodGroup = false)
         {
             if (_privateClassDefaultReads.Contains(a) && TryTypeExpr(a.Target, out var declaringClass))
@@ -904,8 +945,7 @@ namespace Typhon.Compiler.Emit
                 return $"{Rt("getattr")}({listType}, {CsString(a.Name)})";
             if (!Receivers.Contains(a) && BaseObjectMethod(a) is string objectMethod)
                 return $"global::Typhon.Runtime.Builtins.__object_method({CsString(objectMethod)})";
-            if (a.Name is "__repr__" or "__dir__" or "__new__" or "__getnewargs__" && !IsAttributeStore(a) &&
-                a.Target is not CallExpr { Func: NameExpr { Id: "super" } })
+            if (UsesObjectDescriptorLookup(a))
             {
                 string receiver = (a.Target is NameExpr builtin ? BuiltinTypeValue(builtin) : null) ??
                     ModuleOrClassValue(a.Target) ??
@@ -917,7 +957,7 @@ namespace Typhon.Compiler.Emit
                 definition != null && (IsObjectIntegerEnum(definition) || IsPlainObjectEnum(definition) || IsStringEnum(definition)) &&
                 TryTypeExpr(a.Target, out string enumType))
                 return $"{enumType}.__members__";
-            if (a.Name is "__mro__" or "__bases__" or "__getstate__" or "__dataclass_params__" && !IsAttributeStore(a))
+            if (UsesClassOrStateAttributeLookup(a))
             {
                 string receiver = (a.Target is NameExpr builtin ? BuiltinTypeValue(builtin) : null) ?? EmitValue(a.Target);
                 return $"{Rt("getattr")}((object?){Paren(receiver)}, {CsString(a.Name)})";
@@ -978,6 +1018,12 @@ namespace Typhon.Compiler.Emit
             if (a.Name == "args" && InferType(a.Target) is string ext && IsExceptionType(ext) && !ext.Contains("Typhon.Runtime.") &&
                 !(ClassKeyOfType(ext, out _) is string eck && ClassDefOfKey(eck) is ClassDef ecd && AssignsArgs(ecd)))
                 return $"global::Typhon.Runtime.PyExc.Args((global::System.Exception){Paren(EmitExpr(a.Target))})";
+            // The common CLR catch type does not expose members of each Python exception.
+            // Keep known Exception members statically typed and look up only extra reads.
+            if (!_m.IsGdScript && !IsAttributeStore(a) && a.Target is NameExpr catchAlias &&
+                _renames.TryGetValue(catchAlias.Id, out var caughtName) && _tupleCatchAliases.Contains(caughtName) &&
+                !_r.HasMember("System.Exception", a.Name))
+                return $"{Rt("getattr")}((object?){Paren(EmitExpr(a.Target))}, {CsString(a.Name)})";
             if (!_m.IsGdScript && a.Name == "__index__" && !Receivers.Contains(a) && !IsAttributeStore(a) &&
                 InferType(a.Target) is string numeric && (IsIntegral(numeric) || numeric == "bool"))
                 return $"{Rt("getattr")}((object?){Paren(EmitValue(a.Target))}, {CsString(a.Name)})";
@@ -1077,6 +1123,8 @@ namespace Typhon.Compiler.Emit
                 return $"((global::Typhon.Runtime.PyTupleGetter){Rt("getattr")}(typeof({tupleType}), {CsString(a.Name)}))";
             if (!IsAttributeStore(a) && (IsInstanceClassDefault(a) || TypeObjectMember(a) || NeedsSubclassAttributeLookup(a)))
                 return $"{Rt("getattr")}((object?){Paren(ModuleOrClassValue(a.Target) ?? EmitExpr(a.Target))}, {CsString(a.Name)})";
+            if (SourceClassDescriptorReceiver(a, out var classReceiver))
+                return $"{Rt("getattr")}({classReceiver}, {CsString(a.Name)})";
             if (!IsAttributeStore(a) && DottedName(a.Target) is string conditionalOwner &&
                 TryResolveType(conditionalOwner, 0, out _, out var conditionalType) && conditionalType != null &&
                 HasConditionalClassMethod(conditionalType, a.Name) && TryTypeExpr(a.Target, out var conditionalClass))

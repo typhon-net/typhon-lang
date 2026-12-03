@@ -1,0 +1,24 @@
+#:pylib .
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import fallback_state as state
+
+
+def change():
+    saved = state.last_resort
+    print("before", state.read_last_resort(), state.count)
+    try:
+        state.last_resort = state.StreamHandler()
+        state.count = 4
+        print("changed", state.last_resort.label(), state.read_last_resort(), state.count)
+        state.stable = state._StderrHandler()
+        print("assignable", state.stable.label())
+        state.sibling_target = state._OtherHandler()
+        print("sibling", state.sibling_target.label())
+    finally:
+        state.last_resort = saved
+    print("restored", state.read_last_resort(), state.count)
+
+
+change()

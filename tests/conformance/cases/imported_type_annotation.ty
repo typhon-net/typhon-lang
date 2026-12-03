@@ -1,0 +1,24 @@
+#:pylib .
+import inspect
+import imported_type_global_fixture as provider
+from imported_type_global_fixture import Factory
+
+
+def direct(value: Factory) -> Factory:
+    return value
+
+
+def qualified(value: provider.Factory) -> provider.Factory:
+    return value
+
+
+def known(value: int) -> int:
+    return value + 1
+
+
+instance = Factory(7)
+first = inspect.signature(direct)
+second = inspect.signature(qualified)
+print(first.parameters["value"].annotation is Factory, first.return_annotation is Factory)
+print(second.parameters["value"].annotation is provider.Factory, second.return_annotation is provider.Factory)
+print(direct(instance) is instance, qualified(instance) is instance, known(8))

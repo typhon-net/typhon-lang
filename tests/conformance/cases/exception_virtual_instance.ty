@@ -1,0 +1,25 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import builtins
+from typing import Any
+
+
+def report(label: str, error: Any) -> None:
+    print(label, isinstance(error, LookupError), builtins.isinstance(error, LookupError),
+          isinstance(error, (str, LookupError)), issubclass(type(error), LookupError))
+    if isinstance(error, LookupError):
+        print("guarded", label, type(error).__name__)
+
+
+report("key", KeyError("key"))
+report("index", IndexError("index"))
+report("lookup", LookupError("lookup"))
+report("value", ValueError("value"))
+print("exclude index", isinstance(IndexError("index"), ValueError))
+print("include value", isinstance(ValueError("value"), ValueError))
+
+try:
+    raise KeyError("key")
+except LookupError as caught:
+    print("caught", isinstance(caught, LookupError), type(caught) is KeyError)

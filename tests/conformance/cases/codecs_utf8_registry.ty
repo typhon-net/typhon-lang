@@ -1,0 +1,44 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import io
+from encodings import utf_8
+
+first = codecs.lookup("utf-8")
+normalized = codecs.lookup("UTF 8")
+alias = codecs.lookup("utf8")
+print("cache", first is normalized, first is alias, alias is codecs.lookup("UTF8"))
+print("module", first.encode is utf_8.encode, first.decode is utf_8.decode,
+      first[0] is utf_8.encode, first[1] is utf_8.decode,
+      first[2] is utf_8.StreamReader, first[3] is utf_8.StreamWriter)
+print("alias", first.encode is alias.encode, first.decode is alias.decode,
+      first.streamreader is alias.streamreader, first.streamwriter is alias.streamwriter,
+      first.incrementalencoder is alias.incrementalencoder,
+      first.incrementaldecoder is alias.incrementaldecoder)
+print("factories", codecs.getreader("utf-8") is utf_8.StreamReader,
+      codecs.getwriter("utf8") is utf_8.StreamWriter,
+      codecs.getincrementalencoder("utf-8") is utf_8.IncrementalEncoder,
+      codecs.getincrementaldecoder("utf8") is utf_8.IncrementalDecoder)
+print("call", first.encode("café"), first.decode(b"caf\xc3\xa9"),
+      codecs.encode("café", "utf-8"), codecs.decode(b"caf\xc3\xa9", "utf-8"))
+encoder = codecs.getincrementalencoder("utf8")()
+decoder = codecs.getincrementaldecoder("utf-8")()
+print("incremental", encoder.encode("café", True), decoder.decode(b"\xc3"), decoder.decode(b"\xa9", True))
+print("iter", list(codecs.iterencode(["caf", "é"], "utf-8")),
+      list(codecs.iterdecode([b"caf\xc3", b"\xa9"], "utf-8")))
+raw = io.BytesIO()
+writer = codecs.getwriter("utf8")(raw)
+writer.write("café")
+raw.seek(0)
+reader = codecs.getreader("utf-8")(raw)
+print("streams", ascii(reader.read()), reader.stream is raw)
+old = first.streamreader
+first.streamreader = utf_8.StreamWriter
+print("mutable", codecs.getreader("utf-8") is utf_8.StreamWriter, first[2] is old,
+      alias.streamreader is old)
+first.streamreader = None
+print("reader-none", codecs.getreader("utf-8") is None)
+first.streamreader = old
+print("other", codecs.getincrementalencoder("utf-16-le")().encode("a", True),
+      codecs.getincrementaldecoder("utf-16-le")().decode(b"a\x00", True))

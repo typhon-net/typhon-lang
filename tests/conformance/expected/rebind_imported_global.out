@@ -1,0 +1,5 @@
+before stderr 3
+changed stream stream 4
+assignable stderr
+sibling other
+restored stderr 4

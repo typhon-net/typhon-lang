@@ -75,6 +75,8 @@ namespace Typhon.Compiler
         public bool IsGdScript;
         /// <summary>The module is the initializer of a Python package.</summary>
         public bool IsPackage;
+        /// <summary>A source backend for this exact module was explicitly selected by the entry script.</summary>
+        public bool SourceBackendRequested;
         /// <summary>Execution mode for a snippet compiled by the host at run time, or null for a regular module.</summary>
         public string RuntimeCodeMode;
         public readonly HashSet<string> RuntimeBindings = new HashSet<string>(StringComparer.Ordinal);

@@ -1,0 +1,50 @@
+cp932
+replace decode initial A ('82', 0)
+replace decode joined True ('82', 0)
+replace decode flush True ('-', 0)
+replace encode chunks 413f 82a05a 0
+ignore decode initial A ('82', 0)
+ignore decode joined True ('82', 0)
+ignore decode flush True ('-', 0)
+ignore encode chunks 41 82a05a 0
+flush callback 41825a82 1 2 illegal multibyte sequence True 2
+flush callback 41825a82 3 4 incomplete multibyte sequence True 2
+flush result A?Z! ('5a82', 0) 2
+flush resume True ('-', 0) 2
+failing callback 82a081 2 3 incomplete multibyte sequence
+failed flush callback failed ('82', 0)
+retry flush True ('-', 0)
+failing callback 825a 0 1 illegal multibyte sequence
+failed ordinary callback failed ('-', 0)
+retry ordinary Z ('-', 0)
+rewind overflow cp932 82a031323334353681 0 9 pending buffer overflow
+overflow state ('-', 0) 1
+encode first True 1 2 illegal multibyte sequence
+callback encode first 4182a0 0
+encode next True 0 1 illegal multibyte sequence
+callback encode final ff5a 0 2
+shift_jis
+replace decode initial A ('82', 0)
+replace decode joined True ('82', 0)
+replace decode flush True ('-', 0)
+replace encode chunks 413f 82a05a 0
+ignore decode initial A ('82', 0)
+ignore decode joined True ('82', 0)
+ignore decode flush True ('-', 0)
+ignore encode chunks 41 82a05a 0
+flush callback 41825a82 1 2 illegal multibyte sequence True 2
+flush callback 41825a82 3 4 incomplete multibyte sequence True 2
+flush result A?Z! ('5a82', 0) 2
+flush resume True ('-', 0) 2
+failing callback 82a081 2 3 incomplete multibyte sequence
+failed flush callback failed ('82', 0)
+retry flush True ('-', 0)
+failing callback 825a 0 1 illegal multibyte sequence
+failed ordinary callback failed ('-', 0)
+retry ordinary Z ('-', 0)
+rewind overflow shift_jis 82a031323334353681 0 9 pending buffer overflow
+overflow state ('-', 0) 1
+encode first True 1 2 illegal multibyte sequence
+callback encode first 4182a0 0
+encode next True 0 1 illegal multibyte sequence
+callback encode final ff5a 0 2

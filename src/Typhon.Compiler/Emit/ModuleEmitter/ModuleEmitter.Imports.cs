@@ -98,16 +98,22 @@ namespace Typhon.Compiler.Emit
                             return (submodule, null);
                     }
                 }
-                else if (s is ImportFromStmt from && module.ResolveImport(from.Module, from.Level) is string absolute &&
-                         _p.FindModule(absolute) is ModuleInfo imported)
+                else if (s is ImportFromStmt from && module.ResolveImport(from.Module, from.Level) is string absolute)
                 {
+                    var imported = _p.FindModule(absolute);
                     foreach (var a in from.Names)
                     {
-                        string original = a.Name == "*" && SourceStarExports(imported, name) ? name
+                        string original = a.Name == "*" && imported != null && SourceStarExports(imported, name) ? name
                             : (a.AsName ?? a.Name) == name ? a.Name : null;
                         if (original == null) continue;
-                        var export = ProjectExport(imported, original, seen);
-                        if (export.Owner != null) return export;
+                        if (imported != null)
+                        {
+                            var export = ProjectExport(imported, original, seen);
+                            if (export.Owner != null) return export;
+                        }
+                        else if (StdlibType(absolute) is string runtime &&
+                                 RuntimePackageChild(absolute, runtime, original) is ModuleInfo child)
+                            return (child, null);
                     }
                 }
             }
@@ -200,7 +206,8 @@ namespace Typhon.Compiler.Emit
                         var result = RuntimeReExport(source, alias.Name, seen);
                         if (result.Module != null) return result;
                     }
-                    else if (StdlibType(path) is string metadata && RuntimeExport(path, metadata, alias.Name))
+                    else if (StdlibType(path) is string metadata && RuntimeExport(path, metadata, alias.Name) &&
+                             RuntimePackageChild(path, metadata, alias.Name) == null)
                         return (path, alias.Name);
                 }
             }
@@ -323,9 +330,13 @@ namespace Typhon.Compiler.Emit
             string NativeModule(string name) => StdlibType(name) is string runtime
                 ? $"global::Typhon.Runtime.PyModule.Of(typeof({CsTypeName(runtime)}), {CsString(name)})" : null;
 
-            string ImportAttribute(string module, ModuleInfo source, string name) => source != null
-                ? ImportProjectAttribute(source, name) : NativeModule(module) is string owner
-                    ? $"{owner}.ImportAttribute({CsString(name)})" : null;
+            string ImportAttribute(string module, ModuleInfo source, string name)
+            {
+                if (source != null) return ImportProjectAttribute(source, name);
+                if (StdlibType(module) is string runtime && RuntimePackageChild(module, runtime, name) is ModuleInfo child)
+                    return ImportModule(child);
+                return NativeModule(module) is string owner ? $"{owner}.ImportAttribute({CsString(name)})" : null;
+            }
 
             void BindRuntimeImport(string name, string value, Stmt statement)
             {
@@ -427,8 +438,15 @@ namespace Typhon.Compiler.Emit
             _m.ResolveImport(statement.Module, statement.Level) is string module && ResolvePsModule(module) == null &&
             StdlibType(module) is string metadata && IsOptionalNativeMember(metadata, name);
 
-        ModuleInfo RuntimePackageChild(string package, string metadata, string name) =>
-            name != "*" && !RuntimeExport(package, metadata, name) ? _p.FindModule(package + "." + name) : null;
+        ModuleInfo RuntimePackageChild(string package, string metadata, string name)
+        {
+            if (name == "*" || _p.FindModule(package + "." + name) is not ModuleInfo child) return null;
+            if (!RuntimeExport(package, metadata, name)) return child;
+
+            // Explicit source selection replaces a managed child module, not an ordinary package export.
+            return child.SourceBackendRequested && StdlibType(child.Name) is string nativeChild &&
+                _r is RoslynTypeResolver resolver && resolver.IsStaticType(nativeChild) ? child : null;
+        }
 
         void ProcessImportFrom(ImportFromStmt s, bool resolveRuntimeMember = false)
         {
@@ -610,7 +628,7 @@ namespace Typhon.Compiler.Emit
         {
             ["_bisect"] = "bisect", ["_heapq"] = "heapq", ["_struct"] = "struct", ["_datetime"] = "datetime", ["_pydatetime"] = "datetime",
             ["_operator"] = "operator", ["_functools"] = "functools", ["_io"] = "io", ["_pyio"] = "io", ["_weakref"] = "weakref",
-            ["_json"] = "json", ["_statistics"] = "statistics", ["_string"] = "string", ["_csv"] = "csv",
+            ["_json"] = "json", ["_statistics"] = "statistics", ["_csv"] = "csv",
             ["_collections"] = "collections", ["_contextvars"] = "contextvars",
             ["_md5"] = "hashlib", ["_sha1"] = "hashlib", ["_pydecimal"] = "decimal",
             ["_codecs"] = "codecs", ["_decimal"] = "decimal", ["_bz2"] = "bz2", ["_locale"] = "locale",

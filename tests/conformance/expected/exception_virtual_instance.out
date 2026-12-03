@@ -1,0 +1,10 @@
+key True True True True
+guarded key KeyError
+index True True True True
+guarded index IndexError
+lookup True True True True
+guarded lookup LookupError
+value False False False False
+exclude index False
+include value True
+caught True True

@@ -1,0 +1,44 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+def decode_case(name: str, data: bytes):
+    try:
+        text = data.decode(name)
+        print("decode", data.hex(), " ".join(hex(ord(ch)) for ch in text))
+    except UnicodeDecodeError as error:
+        print("decode", data.hex(), error.encoding, error.start, error.end, error.reason)
+
+def encode_case(name: str, text: str, label: str):
+    try:
+        print("encode", label, text.encode(name).hex())
+    except UnicodeEncodeError as error:
+        print("encode", label, error.encoding, error.start, error.end, error.reason)
+
+for name in ("ms-kanji", "shift-jis"):
+    try:
+        info = codecs.lookup(name)
+        print("alias", name, info.name, codecs.lookup(name) is info)
+        encoded, written = info.encode("AあZ")
+        decoded, read = info.decode(encoded)
+        print("descriptor", encoded.hex(), written, decoded == "AあZ", read)
+    except LookupError:
+        print("alias", name, "missing")
+        continue
+    decode_case(name, b"\x41\x82\xa0\x5a")
+    decode_case(name, b"\x81\x60")
+    decode_case(name, b"\x81\x61")
+    decode_case(name, b"\x87\x40")
+    decode_case(name, b"\x87\x90")
+    decode_case(name, b"\xfa\x40")
+    decode_case(name, b"\x80")
+    decode_case(name, b"\x41\x82\x5a")
+    decode_case(name, b"\x41\x82")
+    encode_case(name, "\u301c", "wave-dash")
+    encode_case(name, "\uff5e", "fullwidth-tilde")
+    encode_case(name, "\u2170", "small-roman-one")
+    encode_case(name, "\u00a5\u203e", "yen-overline")
+    encode_case(name, "A\U0001f600Z", "supplementary")
+    print("replace", b"\x41\x82\x5a".decode(name, "replace") == "A\ufffdZ")
+    print("ignore", b"\x41\x82\x5a".decode(name, "ignore"))

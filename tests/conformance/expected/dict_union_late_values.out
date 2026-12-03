@@ -1,0 +1,4 @@
+{'first': 1, 'overlap': 3, 'new': 4}
+{'user': 'actual', 'extra': '-', 'lineno': 7}
+{'user': 'fallback', 'extra': '-'} {'user': 'actual', 'lineno': 7}
+{'first': 'right', 'second': None}

@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using Typhon.Compiler.Semantics;
 using Typhon.Compiler.Syntax;
 
 namespace Typhon.Compiler.Emit
@@ -34,6 +35,7 @@ namespace Typhon.Compiler.Emit
         {
             public ProjectContext Project;
             public readonly Dictionary<ClassDef, ModuleInfo> Owner = new Dictionary<ClassDef, ModuleInfo>();
+            public readonly Dictionary<ModuleInfo, ModuleEmitter> DeclarationResolvers = new Dictionary<ModuleInfo, ModuleEmitter>();
             public readonly Dictionary<(ModuleInfo Consumer, ModuleInfo Producer), ImportFromStmt> LexicalImports =
                 new Dictionary<(ModuleInfo, ModuleInfo), ImportFromStmt>();
             public readonly Dictionary<(ModuleInfo Consumer, ModuleInfo Producer, string Name), string> ImportedAliases =
@@ -136,6 +138,21 @@ namespace Typhon.Compiler.Emit
             _ => false,
         };
 
+        static string PrimaryNativeMetadata(Context cx, ModuleInfo module, List<object> mro,
+            (Expr Expr, object Node) primary)
+        {
+            if (!(primary.Node is string)) return null;
+            // An opaque spelling reused in another class can denote a different import.
+            if (mro.Skip(1).OfType<ClassDef>().Any(owner =>
+                cx.RealBases[owner].Any(basis => Equals(basis.Node, primary.Node)))) return null;
+            if (!cx.DeclarationResolvers.TryGetValue(module, out var resolver))
+            {
+                resolver = ModuleEmitter.CreateClassDeclarationResolver(module, cx.Project);
+                cx.DeclarationResolvers[module] = resolver;
+            }
+            return resolver.NativeBaseMetadata(primary.Expr);
+        }
+
         static void Flatten(Context cx, ClassDef c)
         {
             var m = cx.Owner[c];
@@ -162,7 +179,18 @@ namespace Typhon.Compiler.Emit
             var flattened = mro.Skip(1).OfType<ClassDef>().Where(k => !primaryMro.Contains(k)).ToList();
 
             var added = new List<Stmt>();
-            object Winner(string name) => mro.FirstOrDefault(k => Defines(k, name));
+            // The first class-level definition wins, whether it is a method or
+            // a value. Keep the method-only traversal used for hidden super calls.
+            bool DefinesVisible(ClassDef owner, string name) => owner.Body.Any(s =>
+                s is FunctionDef f && f.Name == name ||
+                s is AnnAssignStmt { Value: not null, Target: NameExpr an } && an.Id == name ||
+                s is AssignStmt assignment && assignment.Targets.Any(t => t is NameExpr target && target.Id == name));
+            var roslyn = cx.Project.Resolver as RoslynTypeResolver;
+            string nativeMetadata = roslyn == null ? null : PrimaryNativeMetadata(cx, m, mro, primary);
+            object Winner(string name) => mro.FirstOrDefault(k => k is ClassDef owner
+                ? DefinesVisible(owner, name)
+                : nativeMetadata != null && Equals(k, primary.Node) &&
+                    roslyn.DeclaresPublicInstanceMethod(nativeMetadata, name));
             foreach (var k in flattened)
             {
                 var methods = k.Body.OfType<FunctionDef>().Where(method => !IsGenerated(method.Name)).ToLookup(method => method.Name);
@@ -170,7 +198,7 @@ namespace Typhon.Compiler.Emit
                 {
                     string name = group.Key;
                     var defs = group.ToList();
-                    if (Equals(Winner(name), k) && !Defines(c, name) && name != "__init__")
+                    if (name != "__init__" && Equals(Winner(name), k))
                         foreach (var d in defs) added.Add(CopyMethod(d, d.Name, k, c, cx));
                     // every plain method also under its hidden name: what super() / Class.method(self) calls reach
                     if (defs.Count == 1 && defs[0].Decorators.Count == 0)
@@ -185,7 +213,9 @@ namespace Typhon.Compiler.Emit
                 {
                     var targets = s switch
                     {
-                        AnnAssignStmt a when a.Target is NameExpr name => new[] { name },
+                        // An annotation without a value records metadata on its
+                        // defining class but does not bind a runtime attribute.
+                        AnnAssignStmt { Value: not null, Target: NameExpr name } => new[] { name },
                         AssignStmt assignment when assignment.Targets.All(target => target is NameExpr) => assignment.Targets.Cast<NameExpr>(),
                         _ => Enumerable.Empty<NameExpr>(),
                     };
@@ -230,7 +260,10 @@ namespace Typhon.Compiler.Emit
                                : added.Contains(f) ? flattened.FirstOrDefault(k => Defines(k, f.Name)) ?? (object)c : c;
                 RewriteSuperCalls(f, context, mro, flattened, primaryMro, c, cx, m);
             }
-            RunMixinInits(c, flattened, mro, cx, primary.Node);
+            bool nativeInitializer = nativeMetadata != null && roslyn.DeclaresNativeAllocationInitializer(nativeMetadata) &&
+                Equals(primary.Node, mro.FirstOrDefault(owner =>
+                    Equals(owner, primary.Node) || owner is ClassDef source && DefinesVisible(source, "__init__")));
+            RunMixinInits(c, flattened, mro, cx, primary.Node, nativeInitializer);
             CooperativeHooks(c, flattened, mro, primaryMro, cx);
             c.BasesBeforeFlattening = c.Bases;
             c.Bases = c.Bases.Where(b => b == primary.Expr || MarkerBases.Contains(DottedName(b is SubscriptExpr s ? s.Target : b) ?? "")).ToList();
@@ -562,12 +595,15 @@ namespace Typhon.Compiler.Emit
         /// after the base class's (the class's own super().__init__(...)), innermost first. A class without __init__ gets one
         /// that takes the base class's parameters.
         /// </summary>
-        static void RunMixinInits(ClassDef c, List<ClassDef> flattened, List<object> mro, Context cx, object primaryNode)
+        static void RunMixinInits(ClassDef c, List<ClassDef> flattened, List<object> mro, Context cx, object primaryNode, bool nativeInitializer)
         {
             var inits = flattened.Where(k => Defines(k, "__init__") && k.Body.OfType<FunctionDef>().Count(f => f.Name == "__init__") == 1).ToList();
             // (only the ones the cooperative chain reaches: a class whose own __init__ does not call super().__init__ stops it)
             var reached = new List<ClassDef>();
             var own = c.Body.OfType<FunctionDef>().FirstOrDefault(f => f.Name == "__init__");
+            // Native allocation already established its state. An earlier native
+            // Python initializer still prevents inheriting a later source body.
+            if (nativeInitializer) return;
             object at = c;
             if (own != null && !CallsSuperInit(own)) return;
             while (ProviderAfter(mro, at, "__init__") is ClassDef next && inits.Contains(next))

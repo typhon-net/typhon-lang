@@ -11,6 +11,10 @@ namespace Typhon.Runtime
     using System.Reflection;
     using System.Runtime.ExceptionServices;
 
+    /// <summary>A native Python initializer on a type whose CLR constructors allocate and establish native state.</summary>
+    [AttributeUsage(AttributeTargets.Method, Inherited = false)]
+    internal sealed class PyNativeAllocationInitializerAttribute : Attribute { }
+
     internal static partial class Builtins
     {
         public static dynamic __dict_new(Type cls)

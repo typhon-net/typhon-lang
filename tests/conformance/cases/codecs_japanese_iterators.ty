@@ -1,0 +1,81 @@
+import codecs
+
+def native_chunks(name: str):
+    print(name, "encode", [part.hex() for part in codecs.iterencode(["", "A\u3042", "\u301cZ"], name)])
+    parts = list(codecs.iterdecode([b"A\x82", b"", b"\xa0\x81", b"\x60Z"], name))
+    print(name, "decode", parts[0], hex(ord(parts[1])), hex(ord(parts[2][0])), parts[2][1])
+    print(name, "replace", list(codecs.iterdecode([b"\x82", b"Z\x82"], name, "replace")) == ["\ufffdZ", "\ufffd"])
+    print(name, "ignore", [part.hex() for part in codecs.iterencode(["A\U0001f600", "\u3042Z"], name, "ignore")])
+
+native_chunks("ms-kanji")
+native_chunks("shift-jis")
+
+seen = []
+
+def decode_error(error):
+    if len(seen) != 0:
+        raise RuntimeError("decode callback limit")
+    seen.append(error)
+    print("decode callback", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    return ("!", error.end)
+
+def encode_error(error):
+    if len(seen) != 1:
+        raise RuntimeError("encode callback limit")
+    seen.append(error)
+    print("encode callback", error.encoding, error.start, error.end, error.reason)
+    return ("\u3042", error.end)
+
+codecs.register_error("japanese_iter_decode", decode_error)
+codecs.register_error("japanese_iter_encode", encode_error)
+print("callback flush", list(codecs.iterdecode([b"A\x82"], "cp932", "japanese_iter_decode")))
+print("callback encode", [part.hex() for part in codecs.iterencode(["A\U0001f600"], "shift-jis", "japanese_iter_encode")])
+
+class MarkEncoder:
+    def __init__(self, marker: str):
+        self.marker = marker
+
+    def encode(self, text: str, final: bool = False) -> bytes:
+        if final:
+            return self.marker.encode("ascii")
+        return text.encode("ascii")
+
+class MarkDecoder:
+    def __init__(self, marker: str):
+        self.marker = marker
+
+    def decode(self, data: bytes, final: bool = False) -> str:
+        if final:
+            return self.marker
+        return data.decode("ascii")
+
+def replacement_encoder(errors: str, marker: str):
+    print("encoder factory", errors, marker)
+    return MarkEncoder(marker)
+
+def replacement_decoder(errors: str, marker: str):
+    print("decoder factory", errors, marker)
+    return MarkDecoder(marker)
+
+info = codecs.lookup("ms-kanji")
+old_encoder = info.incrementalencoder
+old_decoder = info.incrementaldecoder
+try:
+    encoded = codecs.iterencode(["", "A"], "ms-kanji", "ignore", marker="!")
+    decoded = codecs.iterdecode([b"", b"Z"], "ms-kanji", "replace", marker="?")
+    print("created before replacing slots")
+    info.incrementalencoder = replacement_encoder
+    info.incrementaldecoder = replacement_decoder
+    print("replacement encoder", [part.hex() for part in encoded])
+    print("replacement decoder", list(decoded))
+    missing = codecs.iterdecode([b"A"], "ms-kanji")
+    info.incrementaldecoder = None
+    try:
+        next(missing)
+    except LookupError:
+        print("missing decoder at iteration")
+finally:
+    info.incrementalencoder = old_encoder
+    info.incrementaldecoder = old_decoder
+
+print("unicode control", list(codecs.iterdecode([b"caf\xc3", b"\xa9"], "utf-8")))

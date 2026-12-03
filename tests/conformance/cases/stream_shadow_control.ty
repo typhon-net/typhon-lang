@@ -1,0 +1,45 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+import io
+from _codecs_jp import getcodec
+from _multibytecodec import MultibyteStreamReader, MultibyteStreamWriter
+
+cp932_adapter = getcodec("cp932")
+
+
+class ValueWriter(MultibyteStreamWriter):
+    codec = cp932_adapter
+    stream = "class"
+
+
+class PropertyReader(MultibyteStreamReader):
+    codec = cp932_adapter
+
+    @property
+    def stream(self):
+        return getattr(self, "_seen", None)
+
+    @stream.setter
+    def stream(self, value):
+        self._seen = value
+
+    def assign(self, value):
+        self.stream = value
+
+
+output = io.BytesIO()
+writer = ValueWriter(output)
+replacement = io.BytesIO(b"Z")
+print("value before", getattr(writer, "stream"), "stream" in vars(writer))
+setattr(writer, "stream", replacement)
+writer.write("A")
+print("value after", getattr(writer, "stream") is replacement, "stream" in vars(writer), output.getvalue())
+
+reader = PropertyReader(io.BytesIO(b"AB"))
+print("property before", getattr(reader, "stream") is None)
+setattr(reader, "stream", replacement)
+print("property setattr", getattr(reader, "stream") is replacement, "stream" in vars(reader), reader.read(1))
+reader.assign(output)
+print("property assign", getattr(reader, "stream") is output, "stream" in vars(reader), reader.read(1), replacement.getvalue())

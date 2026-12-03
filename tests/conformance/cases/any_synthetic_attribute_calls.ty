@@ -1,0 +1,60 @@
+from typing import Any
+
+
+class Parent:
+    def __init__(self) -> None:
+        self.label = "value"
+
+
+class Child(Parent):
+    pass
+
+
+class Grandchild(Child):
+    pass
+
+
+def directory(receiver: Any) -> None:
+    try:
+        print("dir direct", "label" in receiver.__dir__())
+    except Exception:
+        print("dir direct error")
+    try:
+        saved = receiver.__dir__
+        print("dir saved", "label" in saved())
+    except Exception:
+        print("dir saved error")
+
+
+def state(receiver: Any) -> None:
+    try:
+        direct = receiver.__getstate__()
+        print("state direct", direct["label"], direct is vars(receiver))
+    except Exception:
+        print("state direct error")
+    try:
+        saved = receiver.__getstate__
+        result = saved()
+        print("state saved", result["label"], result is vars(receiver))
+    except Exception:
+        print("state saved error")
+
+
+def subclasses(receiver: Any) -> None:
+    try:
+        direct = receiver.__subclasses__()
+        print("subclasses direct", Child in direct, Grandchild in direct)
+    except Exception:
+        print("subclasses direct error")
+    try:
+        saved = receiver.__subclasses__
+        result = saved()
+        print("subclasses saved", Child in result, Grandchild in result)
+    except Exception:
+        print("subclasses saved error")
+
+
+value = Parent()
+directory(value)
+state(value)
+subclasses(Parent)

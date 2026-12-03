@@ -1,0 +1,30 @@
+import codecs
+
+events = []
+
+def encode(value, errors="strict"):
+    return (b"", len(value))
+
+def decode(value, errors="strict"):
+    return ("", len(value))
+
+def first(value):
+    events.append("first")
+    return "first:" + value
+
+def second(value):
+    events.append("second")
+    return "second:" + value
+
+codec = codecs.CodecInfo(name="custom", encode=encode, decode=decode, incrementaldecoder=first)
+
+def argument():
+    events.append("argument")
+    codec.incrementaldecoder = second
+    return "x"
+
+def invoke(receiver: object):
+    return receiver.incrementaldecoder(argument())
+
+print(invoke(codec), events)
+print(codec.incrementaldecoder("y"), events)

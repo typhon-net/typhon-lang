@@ -425,6 +425,12 @@ namespace Typhon.Runtime
                 return 1;
             }
             var u = Nullable.GetUnderlyingType(t) ?? t;
+            // Native callbacks can pass boxed Python ints from a narrower runtime operation.
+            if (v is long signed && u == typeof(BigInteger))
+            {
+                converted = new BigInteger(signed);
+                return 1;
+            }
             if (v is int narrow && u == typeof(long))
             {
                 converted = (long)narrow;
@@ -447,6 +453,7 @@ namespace Typhon.Runtime
             if (value == null || target.IsInstanceOfType(value)) return value;
             if (target == typeof(string) && value is PyString text) return text.Text;
             var underlying = Nullable.GetUnderlyingType(target) ?? target;
+            if (value is long signed && underlying == typeof(BigInteger)) return new BigInteger(signed);
             object? primitive = Builtins.IntegerValue(value);
             if (primitive is BigInteger integer && TryIntegralArgument(integer, underlying, out var converted))
                 return converted;
@@ -669,6 +676,7 @@ namespace Typhon.Runtime
             if (t == typeof(PyPartial)) return "functools";
             if (t.DeclaringType == typeof(Typhon.Stdlib.collections.abc)) return "collections.abc";
             if (t.DeclaringType == typeof(Typhon.Stdlib.@operator)) return "operator";
+            if (t.DeclaringType == typeof(Typhon.Stdlib._multibytecodec)) return "_multibytecodec";
             if (t is PyLocalDataClass local) return local.PythonModule;
             if (t is PyPlainEnumType enumeration) return enumeration.PythonModule;
             if (t is PyIntEnumType integerEnumeration) return integerEnumeration.Module;
@@ -759,7 +767,12 @@ namespace Typhon.Runtime
             // a typed function's value (a delegate of the method itself, or of a lambda): its parameters by name
             if (f is Delegate d)
             {
-                if (PyArgs.Bind(d.Method.GetParameters(), args, kw, out var dcall) < 0) throw PyArgs.NoFit(d.Method.Name, kw, new[] { d.Method });
+                if (PyArgs.Bind(d.Method.GetParameters(), args, kw, out var dcall) < 0)
+                {
+                    if (TryBindDelegateDefaults(d, args, kw, out dcall))
+                        return Unwrapped(() => d.DynamicInvoke(dcall));
+                    throw PyArgs.NoFit(d.Method.Name, kw, new[] { d.Method });
+                }
                 try { return d.Method.Invoke(d.Target, dcall); }
                 catch (System.Reflection.TargetInvocationException tie) when (tie.InnerException != null)
                 {
@@ -983,8 +996,22 @@ namespace Typhon.Runtime
                     parameters.Skip(args.Length).All(parameter => parameter.IsOptional) &&
                     PyArgs.Bind(parameters, args, null, out var bound) >= 0)
                     return function.DynamicInvoke(bound);
+                if (TryBindDelegateDefaults(function, args, null, out var fitted))
+                    return function.DynamicInvoke(fitted);
                 throw;
             }
+        }
+
+        static bool TryBindDelegateDefaults(Delegate function, object?[] args, IDictionary<string, object?>? keywords,
+            out object?[] bound)
+        {
+            var parameters = function.GetType().GetMethod("Invoke")!.GetParameters();
+            // The delegate type can declare defaults absent from its target method.
+            // Func and Action have no such defaults and keep using the target signature.
+            if (parameters.Any(parameter => parameter.IsOptional))
+                return PyArgs.Bind(parameters, args, keywords, out bound) >= 0;
+            bound = [];
+            return false;
         }
 
         static PyPartial ConstructPartial(object?[] args, IDictionary<string, object?>? keywords) => args.Length > 0

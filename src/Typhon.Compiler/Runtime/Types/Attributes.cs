@@ -18,6 +18,9 @@ namespace Typhon.Runtime
     using System.Reflection;
     using System.Runtime.CompilerServices;
 
+    [AttributeUsage(AttributeTargets.Property, Inherited = false)]
+    internal sealed class PyNativeReadOnlyAttribute : Attribute { }
+
     internal static partial class Builtins
     {
         const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -39,8 +42,10 @@ namespace Typhon.Runtime
             }
         }
 
-        public static dynamic? getattr(object? o, string name) =>
-            TryGetAttr(o, name, out var v) ? v : throw MissingAttribute(o, name);
+        public static dynamic? getattr(object? o, string? name) =>
+            TryGetAttr(o, name ?? throw InvalidAttributeName(null), out var v) ? v : throw MissingAttribute(o, name);
+
+        public static dynamic? getattr(object? o, object? name) => getattr(o, RequireAttributeName(name));
 
         static MissingMemberException MissingAttribute(object? receiver, string name, string? message = null) =>
             PyExceptionState.CreateAttributeError([message ?? (receiver switch
@@ -49,8 +54,23 @@ namespace Typhon.Runtime
                 Type type => $"type object '{PyTypeName(type)}' has no attribute '{name}'",
                 _ => $"'{(receiver == null ? "NoneType" : PyTypeName(receiver.GetType()))}' object has no attribute '{name}'",
             })], name, receiver);
-        public static dynamic? getattr(object? o, string name, object? @default) =>
-            TryGetOptionalAttr(o, name, out var value) ? value : @default;
+        public static dynamic? getattr(object? o, string? name, object? @default) =>
+            TryGetOptionalAttr(o, name ?? throw InvalidAttributeName(null), out var value) ? value : @default;
+
+        public static dynamic? getattr(object? o, object? name, object? @default) =>
+            getattr(o, RequireAttributeName(name), @default);
+
+        static string RequireAttributeName(object? name) => name switch
+        {
+            string text => text,
+            PyString text => text.Text,
+            PyStrEnum member => member.value,
+            _ => throw InvalidAttributeName(name),
+        };
+
+        static InvalidCastException InvalidAttributeName(object? name) =>
+            new($"attribute name must be string, not '{PyTypeName(__type_of(name))}'");
+
         public static bool hasattr(object? o, string name) => TryGetOptionalAttr(o, name, out _);
 
         static bool TryGetOptionalAttr(object? receiver, string name, out object? value)
@@ -573,10 +593,12 @@ namespace Typhon.Runtime
             PyClassDescriptors.HasWritableNamespace(type) && TryGetClassData(type, name, out var value)
                 ? value as Typhon.Stdlib.builtins.property : null;
 
-        static bool TryGetClassData(Type type, string name, out object? value, Type? before = null)
+        static bool TryGetClassData(Type type, string name, out object? value, Type? before = null,
+            bool useMethodOrder = false)
         {
             const BindingFlags DeclaredStatic = StaticMembers | BindingFlags.DeclaredOnly;
-            var order = (before == null && PyMetaclasses.Namespace(type) != null) || PyMetaclasses.HasRuntimeSubclassStorage(type)
+            var order = useMethodOrder || (before == null && PyMetaclasses.Namespace(type) != null) ||
+                PyMetaclasses.HasRuntimeSubclassStorage(type)
                 ? PyMetaclasses.MethodOrder(type) : PyClassDescriptors.ClrBases(type);
             foreach (Type owner in order.TakeWhile(owner => owner != before))
             {
@@ -907,11 +929,39 @@ namespace Typhon.Runtime
                 ReadableInstanceMethod(type, name)?.ReturnType == typeof(void);
         }
 
+        // Check storage without invoking a getter. Ordinary methods and typed CLR delegates retain their call sites.
+        public static bool __uses_python_data_attribute(object? receiver, string name)
+        {
+            if (receiver == null) return false;
+            var type = receiver.GetType();
+            return type.IsDefined(typeof(PySourceAttribute), false) &&
+                (PyAttrDict.TryGetExtra(receiver, name, out _) ||
+                 NamedProperty(type, name, InstanceMembers)?.PropertyType == typeof(object) ||
+                 type.GetField(name, InstanceMembers)?.FieldType == typeof(object));
+        }
+
+        // Inspect only metadata; do not invoke a getter or capture a value before
+        // the selected Python call path reads the attribute once.
+        public static bool __uses_native_python_data_attribute(object? receiver, string name)
+        {
+            if (receiver == null) return false;
+            var type = receiver.GetType();
+            if (type.Assembly != typeof(Builtins).Assembly || type.Namespace != "Typhon.Stdlib") return false;
+            return PyAttrDict.TryGetExtra(receiver, name, out _) ||
+                NamedProperty(type, name, InstanceMembers)?.PropertyType == typeof(object) ||
+                type.GetField(name, InstanceMembers)?.FieldType == typeof(object);
+        }
+
+        static bool IsNativeReadOnlyDescriptor(PropertyInfo? property) =>
+            property is { CanRead: true, CanWrite: false } && property.IsDefined(typeof(PyNativeReadOnlyAttribute), false);
+
         /// <summary>Python instances can acquire attributes, while CLR receivers keep their normal setter behavior.</summary>
         public static bool __uses_python_attribute_setter(object? receiver, string name) =>
             receiver is null or PyLocalDataClass or PyLocalClassInstance or PyIntEnumType or PyPlainEnumType ||
             receiver is Exception error && PyExceptionState.HasAttribute(error, name) ||
-            (receiver as Type ?? receiver.GetType()).IsDefined(typeof(PySourceAttribute), false);
+            (receiver as Type ?? receiver.GetType()).IsDefined(typeof(PySourceAttribute), false) ||
+            receiver is not Type && receiver.GetType() is { Namespace: "Typhon.Stdlib" } native &&
+                IsNativeReadOnlyDescriptor(NamedProperty(native, name, InstanceMembers));
 
         public static void __setattr_late(object? value, object? receiver, string name, Action<dynamic, dynamic> clrSet, bool freshEmptyDict = false)
         {
@@ -973,12 +1023,17 @@ namespace Typhon.Runtime
                 return;
             }
             var type = o.GetType();
+            var property = NamedProperty(type, name, InstanceMembers);
+            // The first visible data descriptor owns this name, even on a subclass with a dictionary.
+            if (IsNativeReadOnlyDescriptor(property) &&
+                !TryGetClassData(type, name, out _, before: property!.DeclaringType, useMethodOrder: true))
+                throw MissingAttribute(o, name, "readonly attribute");
             if (ClassProperty(type, name) is { } setter)
             {
                 setter.__set__(o, value);
                 return;
             }
-            if (NamedProperty(type, name, InstanceMembers) is PropertyInfo p && p.CanWrite) { p.SetValue(o, AttributeValue(value, p.PropertyType, freshEmptyDict)); return; }
+            if (property is { CanWrite: true }) { property.SetValue(o, AttributeValue(value, property.PropertyType, freshEmptyDict)); return; }
             if (type.GetField(name, InstanceMembers) is FieldInfo f && !f.IsInitOnly) { f.SetValue(o, AttributeValue(value, f.FieldType, freshEmptyDict)); return; }
             if (o is Exception ioError && (ioError is System.IO.IOException or UnauthorizedAccessException) && IsOSErrorMember(name))
             {

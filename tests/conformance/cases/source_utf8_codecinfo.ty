@@ -1,0 +1,26 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+#:pylib
+#:pylib-source encodings.utf_8
+import codecs
+import io
+from encodings import utf_8
+
+location = getattr(utf_8, "__file__", "").replace("\\", "/")
+print("source", location.endswith("/encodings/utf_8.py"))
+print("classes", issubclass(utf_8.StreamReader, codecs.StreamReader),
+      issubclass(utf_8.StreamWriter, codecs.StreamWriter))
+raw = io.BytesIO()
+writer = utf_8.StreamWriter(raw)
+print("write", writer.write("café"), raw.getvalue().hex())
+raw.seek(0)
+reader = utf_8.StreamReader(raw)
+print("read", ascii(reader.read()), reader.stream is raw)
+
+entry = utf_8.getregentry()
+print("entry", entry.name, len(entry), isinstance(entry, tuple))
+print("callbacks", entry[0] is utf_8.encode, entry[1] is utf_8.decode)
+print("classes", entry[2] is utf_8.StreamReader, entry[3] is utf_8.StreamWriter,
+      entry.incrementalencoder is utf_8.IncrementalEncoder, entry.incrementaldecoder is utf_8.IncrementalDecoder)
+print("call", entry.encode("café"), entry.decode(b"caf\xc3\xa9"))

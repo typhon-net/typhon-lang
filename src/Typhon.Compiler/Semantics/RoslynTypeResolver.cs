@@ -33,9 +33,23 @@ namespace Typhon.Compiler.Semantics
         }
 
         public bool TypeExists(string metadataName) => Find(metadataName) != null;
+        internal bool DeclaresPublicInstanceMethod(string metadataName, string memberName) =>
+            Find(metadataName) is { TypeKind: TypeKind.Class } type &&
+            type.GetMembers(memberName).OfType<IMethodSymbol>().Any(method =>
+                method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic &&
+                method.MethodKind == MethodKind.Ordinary);
+
+        internal bool DeclaresNativeAllocationInitializer(string metadataName) =>
+            Find(metadataName) is { TypeKind: TypeKind.Class } type &&
+            type.GetMembers("__init__").OfType<IMethodSymbol>().Any(method =>
+                method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic &&
+                method.MethodKind == MethodKind.Ordinary && method.GetAttributes().Any(attribute =>
+                    attribute.AttributeClass?.ToDisplayString() == "Typhon.Runtime.PyNativeAllocationInitializerAttribute"));
 
         internal bool IsInstanceType(string metadataName) =>
             Find(metadataName) is { IsStatic: false, TypeKind: TypeKind.Class or TypeKind.Interface };
+
+        internal bool IsStaticType(string metadataName) => Find(metadataName)?.IsStatic == true;
 
         // Physical assignability uses the declared CLR type, or its known exact type for a sealed-value test.
         internal bool? RuntimeTypeMatches(string actualMetadata, string targetMetadata, bool requireSealed)
@@ -247,6 +261,10 @@ namespace Typhon.Compiler.Semantics
                             result.Add(new MemberSig
                             {
                                 IsStatic = prop.IsStatic, IsProperty = true,
+                                IsNativeReadOnlyDescriptor = !prop.IsStatic && prop.SetMethod == null &&
+                                    prop.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+                                    prop.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() ==
+                                        "Typhon.Runtime.PyNativeReadOnlyAttribute"),
                                 IsOverridable = (prop.IsVirtual || prop.IsAbstract || prop.IsOverride) && !prop.IsSealed,
                                 Type = Display(prop.Type), ReturnsDynamic = prop.Type.TypeKind == TypeKind.Dynamic,
                                 ValueFit = Fit(prop.Type, out var pn), ValueNarrowTo = pn, ValueBigNarrowTo = pbn,

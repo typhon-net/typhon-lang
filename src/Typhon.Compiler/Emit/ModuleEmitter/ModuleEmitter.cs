@@ -147,6 +147,15 @@ namespace Typhon.Compiler.Emit
             _w.Close();
             if (GdScriptClass != null) { _w.Line(); EmitClass(GdScriptClass); }
 
+            if (!_m.IsGdScript && _m.Name == "encodings.utf_8" && _m.SourceBackendRequested)
+            {
+                _w.Line("internal static class __typhon_utf8_registry_provider");
+                _w.Open();
+                _w.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
+                _w.Line($"internal static void Initialize() => global::Typhon.Stdlib.codecs.RegisterSourceUtf8(typeof({ModuleClassName(_m)}).Assembly, static () => (object){ModuleClassName(_m)}.getregentry()!);");
+                _w.Close();
+            }
+
             if (hasNs) _w.Close();
             _w.Raw("#line default");
             return _w.ToString();
@@ -337,6 +346,7 @@ namespace Typhon.Compiler.Emit
                             type = EmptyContainerType(key, 'd') ?? type;
                     }
                     if (ann == null && type != "dynamic" && (_m.GlobalsReboundThroughNamespace.Contains(fieldName) ||
+                        Ti?.Conflicts.ContainsKey(ModuleFieldKey(fieldName)) == true ||
                         moduleAssignments[fieldName].Any(statement => statement != s && ModuleAssignmentChangesType(statement.Value, type))))
                         type = "dynamic";
                     fields[fieldName] = type;
@@ -486,7 +496,8 @@ namespace Typhon.Compiler.Emit
             return type != TypeInference.Pending && type != initialType;
         }
 
-        string ModuleFieldKey(string name) => _m.Name + "|module." + name;
+        static string ModuleFieldKey(ModuleInfo module, string name) => module.Name + "|module." + name;
+        string ModuleFieldKey(string name) => ModuleFieldKey(_m, name);
 
         /// <summary>The module's static fields (module-level variables functions can see).</summary>
         readonly HashSet<string> _moduleFieldNames = new HashSet<string>();
@@ -638,7 +649,10 @@ namespace Typhon.Compiler.Emit
             string tests = PytestEpilogue();
             foreach (ModuleInfo module in _p.Modules.Values.Where(module => module.UsedByDynamicImport))
                 registrations += $"\nglobal::Typhon.Runtime.PyModule.RegisterCompiled({CsString(module.Name)}, typeof({ModuleClassName(module)}));";
-            EmitFunctionBody(stmts, scope, moduleFields, locals, prologue: $"global::Typhon.Stdlib.sys_.__init__(__argv, typeof({ModuleClassName(_m)}));{registrations}\ntry\n{{",
+            string programScope = !_m.IsGdScript
+                ? $"using var __typhon_codec_program = global::Typhon.Stdlib.codecs.EnterProgram(typeof({ModuleClassName(_m)}).Assembly);\n"
+                : "";
+            EmitFunctionBody(stmts, scope, moduleFields, locals, prologue: $"{programScope}global::Typhon.Stdlib.sys_.__init__(__argv, typeof({ModuleClassName(_m)}));{registrations}\ntry\n{{",
                              epilogue: (tests != null ? tests + "\n" : "") + "}\ncatch (global::Typhon.Runtime.SystemExit __exit) { __exit.Exit(); }");
         }
 

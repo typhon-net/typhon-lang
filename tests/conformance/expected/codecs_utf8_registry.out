@@ -1,0 +1,11 @@
+cache True False True
+module True True True True True True
+alias True True True True True True
+factories True True True True
+call (b'caf\xc3\xa9', 4) ('café', 5) b'caf\xc3\xa9' café
+incremental b'caf\xc3\xa9'  é
+iter [b'caf', b'\xc3\xa9'] ['caf', 'é']
+streams 'caf\xe9' True
+mutable True True True
+reader-none True
+other b'a\x00' a

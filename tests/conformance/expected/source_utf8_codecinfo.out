@@ -1,0 +1,8 @@
+source True
+classes True True
+write None 636166c3a9
+read 'caf\xe9' True
+entry utf-8 4 True
+callbacks True True
+classes True True True True
+call (b'caf\xc3\xa9', 4) ('café', 5)

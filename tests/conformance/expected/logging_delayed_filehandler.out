@@ -1,0 +1,5 @@
+delayed True
+open error contained True
+eager error escaped
+retry open True
+record 'message\n'

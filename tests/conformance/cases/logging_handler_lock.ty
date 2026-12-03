@@ -1,0 +1,101 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import logging
+
+
+def depth(handler):
+    lock = getattr(handler, "lock", None)
+    if lock is None:
+        return None
+    return lock._recursion_count()
+
+
+class ObservedStream:
+    def __init__(self, label, calls):
+        self.label = label
+        self.calls = calls
+        self.owner = None
+        self.replacement = None
+        self.fail_flush = False
+
+    def write(self, text: str):
+        self.calls.append(f"{self.label} write {depth(self.owner)}")
+        replacement = self.replacement
+        if replacement is not None:
+            self.replacement = None
+            previous = self.owner.setStream(replacement)
+            self.calls.append(f"{self.label} swapped {previous is self} {depth(self.owner)}")
+        return len(text)
+
+    def flush(self):
+        self.calls.append(f"{self.label} flush {depth(self.owner)}")
+        if self.fail_flush:
+            raise ValueError("flush probe")
+
+
+class FailedEmit(logging.Handler):
+    def emit(self, record):
+        print("emit failure depth", depth(self))
+        raise ValueError("emit probe")
+
+
+base = logging.Handler()
+other = logging.Handler()
+null = logging.NullHandler()
+original_lock = getattr(base, "lock", None)
+print("public defaults", original_lock is not None, original_lock is not getattr(other, "lock", None),
+      hasattr(null, "lock"), getattr(null, "lock", None) is None)
+base.acquire()
+base.acquire()
+print("recursive depth", depth(base))
+base.release()
+print("one release", depth(base))
+base.release()
+print("fully released", depth(base))
+base.createLock()
+print("fresh lock", getattr(base, "lock", None) is not original_lock)
+null.acquire()
+null.release()
+
+record = logging.LogRecord("lock.probe", logging.INFO, "probe.py", 1, "message", (), None)
+calls = []
+stream_a = ObservedStream("a", calls)
+stream_b = ObservedStream("b", calls)
+handler = logging.StreamHandler(stream_a)
+stream_a.owner = handler
+stream_b.owner = handler
+stream_a.replacement = stream_b
+handler.handle(record)
+print("nested handle", calls, handler.stream is stream_b, depth(handler))
+calls.clear()
+handler.emit(record)
+print("direct emit", calls, depth(handler))
+calls.clear()
+print("same stream", handler.setStream(stream_b) is None, calls, depth(handler))
+
+failure = FailedEmit()
+try:
+    failure.handle(record)
+except ValueError:
+    print("emit released", depth(failure))
+
+stream_b.fail_flush = True
+try:
+    try:
+        handler.flush()
+    except ValueError:
+        print("flush released", calls, depth(handler))
+    calls.clear()
+    try:
+        handler.setStream(stream_a)
+    except ValueError:
+        print("swap released", calls, handler.stream is stream_b, depth(handler))
+finally:
+    stream_b.fail_flush = False
+
+handler.close()
+failure.close()
+base.close()
+other.close()
+null.close()

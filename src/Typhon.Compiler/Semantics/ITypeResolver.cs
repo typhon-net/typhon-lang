@@ -86,6 +86,7 @@ namespace Typhon.Compiler.Semantics
         public bool IsOptionalModuleMember;
         public bool IsConstant;
         public bool IsProperty;
+        public bool IsNativeReadOnlyDescriptor;
         public bool IsOverridable;
         public bool RequiresClrArguments;
         /// <summary>The result type (method return, property or field type) as C# code, or null when Typhon should not adopt it.</summary>

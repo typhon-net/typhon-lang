@@ -1,0 +1,9 @@
+cp932 types True True True True
+cp932 aliases True True True True
+cp932 construct True True True True 82a0 あ
+cp932 mutation True True True True
+shift_jis types True True True True
+shift_jis aliases True True True True
+shift_jis construct True True True True 82a0 あ
+shift_jis mutation True True True True
+distinct True True

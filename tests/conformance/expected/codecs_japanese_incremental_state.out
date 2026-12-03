@@ -1,0 +1,60 @@
+cp932
+first A
+pending 82 0
+empty True
+still pending 82 0
+second 0x3041
+second pending 81 0
+final 0xff5e Z
+final state - 0
+restored 0x3041
+restored state - 0
+reset state - 0
+after reset AZ
+final incomplete cp932 82 0 1 incomplete multibyte sequence
+after incomplete 82 0
+complete after failure True
+completed state - 0
+illegal joined pair cp932 825a 0 1 illegal multibyte sequence
+after illegal - 0
+recover Z
+earlier illegal pair cp932 41825a82 1 2 illegal multibyte sequence
+after earlier illegal - 0
+large state cp932 313233343536373839 0 9 pending buffer too large
+after large state 82 0
+encoder state 0
+encode first 4182a0 0
+encode final 81605a 0
+encode restored 81605a 0
+encode failure cp932 True 1 2 illegal multibyte sequence 0
+encode reset 415a 0
+shift_jis
+first A
+pending 82 0
+empty True
+still pending 82 0
+second 0x3041
+second pending 81 0
+final 0x301c Z
+final state - 0
+restored 0x3041
+restored state - 0
+reset state - 0
+after reset AZ
+final incomplete shift_jis 82 0 1 incomplete multibyte sequence
+after incomplete 82 0
+complete after failure True
+completed state - 0
+illegal joined pair shift_jis 825a 0 1 illegal multibyte sequence
+after illegal - 0
+recover Z
+earlier illegal pair shift_jis 41825a82 1 2 illegal multibyte sequence
+after earlier illegal - 0
+large state shift_jis 313233343536373839 0 9 pending buffer too large
+after large state 82 0
+encoder state 0
+encode first 4182a0 0
+encode final 81605a 0
+encode restored 81605a 0
+encode failure shift_jis True 1 2 illegal multibyte sequence 0
+encode reset 415a 0

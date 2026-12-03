@@ -1,0 +1,40 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+
+def encode(value, errors="strict"):
+    return (b"payload", len(value), errors)
+
+
+def decode(value, errors="strict"):
+    return ("payload", len(value), errors)
+
+
+class Reader:
+    def __init__(self, value="default", errors="strict"):
+        self.value = value
+        self.errors = errors
+
+
+class Decoder:
+    def __call__(self, value, errors="strict"):
+        return (value, errors)
+
+
+reader_factory = Reader
+decoder = Decoder()
+info = codecs.CodecInfo(encode, decode, streamreader=reader_factory,
+                        incrementaldecoder=decoder, name="custom")
+print("types", info.streamreader is Reader, info.incrementaldecoder is decoder)
+default_reader = info.streamreader()
+print("default", default_reader.value, default_reader.errors)
+named_reader = info.streamreader(errors="ignore", value="named")
+print("named", named_reader.value, named_reader.errors)
+spread_reader = info.streamreader(*("spread",), **{"errors": "replace"})
+print("spread", spread_reader.value, spread_reader.errors)
+print("instance", info.incrementaldecoder("value", errors="ignore"))
+print("function", info.encode("abc"), info.decode(b"ab", errors="replace"))
+info.streamreader = decode
+print("replaced", info.streamreader(b"a"), info[2] is Reader)

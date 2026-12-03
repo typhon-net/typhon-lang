@@ -24,6 +24,10 @@ namespace Typhon.Runtime
 
     internal static partial class Builtins
     {
+        /// <summary>A physical CLR Int64 with the existing object conversion for values other than BigInteger.</summary>
+        internal static long ToClrInt64(object? value) =>
+            value is BigInteger integer ? checked((long)integer) : Convert.ToInt64(value);
+
         public static bool truthy(bool b) => b;
         public static bool truthy(int i) => i != 0;
         public static bool truthy(long i) => i != 0;

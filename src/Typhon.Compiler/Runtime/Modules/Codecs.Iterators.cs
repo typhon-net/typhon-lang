@@ -19,7 +19,17 @@ namespace Typhon.Stdlib
 
             IEnumerable<PyBytes> Encode()
             {
-                var factory = getincrementalencoder(encoding);
+                var entry = LookupEntry(encoding);
+                object visibleSlot = IncrementalEncoderSlot(entry, encoding);
+                var factory = NativeIncrementalEncoder(entry, visibleSlot);
+                if (factory == null)
+                {
+                    foreach (var result in IterateIncrementalSlot<PyBytes>(iterator,
+                        visibleSlot, "encode", "", errors, kwargs))
+                        yield return result;
+                    yield break;
+                }
+
                 var encoder = kwargs is { Count: > 0 }
                     ? (IncrementalUnicodeEncoder)Builtins.__invoke_kw(factory, [errors], kwargs)
                     : factory(errors);
@@ -47,7 +57,17 @@ namespace Typhon.Stdlib
 
             IEnumerable<string> Decode()
             {
-                var factory = getincrementaldecoder(encoding);
+                var entry = LookupEntry(encoding);
+                object visibleSlot = IncrementalDecoderSlot(entry, encoding);
+                var factory = NativeIncrementalDecoder(entry, visibleSlot);
+                if (factory == null)
+                {
+                    foreach (var result in IterateIncrementalSlot<string>(iterator,
+                        visibleSlot, "decode", PyBytes.Empty, errors, kwargs))
+                        yield return result;
+                    yield break;
+                }
+
                 var decoder = kwargs is { Count: > 0 }
                     ? (IncrementalDecoder)Builtins.__invoke_kw(factory, [errors], kwargs)
                     : factory(errors);
@@ -59,6 +79,19 @@ namespace Typhon.Stdlib
                 string final = decoder.decode(PyBytes.Empty, true);
                 if (final.Length != 0) yield return final;
             }
+        }
+
+        static IEnumerable<T> IterateIncrementalSlot<T>(object? iterator, object factory, string method,
+            object empty, string errors, IDictionary<string, object?>? kwargs)
+        {
+            object? codec = Builtins.__invoke_kw(factory, [errors], kwargs);
+            foreach (object? item in Builtins.__iter_dyn(iterator))
+            {
+                object? result = Builtins.__invoke((object?)Builtins.getattr(codec, method), [item]);
+                if (Builtins.truthy(result)) yield return (T)result!;
+            }
+            object? final = Builtins.__invoke((object?)Builtins.getattr(codec, method), [empty, true]);
+            if (Builtins.truthy(final)) yield return (T)final!;
         }
     }
 }

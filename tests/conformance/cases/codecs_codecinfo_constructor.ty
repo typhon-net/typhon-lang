@@ -1,0 +1,33 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+def encode(value, errors="strict"):
+    return (b"encoded", len(value))
+
+def decode(value, errors="strict"):
+    return ("decoded", len(value))
+
+class Reader:
+    pass
+class Writer:
+    pass
+class Encoder:
+    pass
+class Decoder:
+    pass
+
+info = codecs.CodecInfo(encode=encode, decode=decode, streamreader=Reader,
+                        streamwriter=Writer, incrementalencoder=Encoder,
+                        incrementaldecoder=Decoder, name="custom", _is_text_encoding=False)
+print("fields", info.name, info._is_text_encoding, len(info), isinstance(info, tuple))
+print("slots", info[0] is encode, info[1] is decode, info[2] is Reader, info[3] is Writer)
+print("attrs", info.encode is encode, info.decode is decode, info.streamreader is Reader,
+      info.streamwriter is Writer, info.incrementalencoder is Encoder, info.incrementaldecoder is Decoder)
+print("call", info.encode("a"), info.decode(b"ab"), info[0]("a"), info[1](b"ab"))
+info.encode = decode
+print("mutable", info.encode is decode, info[0] is encode)
+positional = codecs.CodecInfo(encode, decode)
+print("defaults", positional.name, positional.streamreader, positional.streamwriter,
+      positional.incrementalencoder, positional.incrementaldecoder, positional._is_text_encoding)

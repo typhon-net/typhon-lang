@@ -1,0 +1,61 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from _codecs_jp import getcodec
+from _multibytecodec import MultibyteIncrementalDecoder, MultibyteIncrementalEncoder
+import codecs
+
+cp = getcodec("cp932")
+sj = getcodec("shift_jis")
+
+class Decoder(MultibyteIncrementalDecoder):
+    codec = cp
+
+class Derived(Decoder):
+    pass
+
+class Encoder(MultibyteIncrementalEncoder):
+    codec = sj
+
+print("bases", MultibyteIncrementalDecoder.__module__, MultibyteIncrementalEncoder.__module__,
+      MultibyteIncrementalDecoder.__bases__ == (object,), MultibyteIncrementalEncoder.__bases__ == (object,),
+      issubclass(Derived, MultibyteIncrementalDecoder), issubclass(Derived, codecs.IncrementalDecoder))
+
+before = Derived()
+setattr(Derived, "codec", sj)
+after = Derived(errors="strict")
+delattr(Derived, "codec")
+print("capture", type(before) is Derived, type(after) is Derived, Derived.codec is cp,
+      ascii(before.decode(b"\x81\x60", True)), ascii(after.decode(b"\x81\x60", True)))
+
+print("prefix", ascii(after.decode(b"\x82")), after.getstate())
+saved = after.getstate()
+print("suffix", ascii(after.decode(b"\xa0", True)), after.getstate())
+after.setstate(saved)
+after.errors = "replace"
+print("live", after.errors, ascii(after.decode(b"", True)), after.getstate())
+after.decode(b"\x82")
+print("reset", after.reset(), after.getstate())
+
+encoder = Encoder(errors="strict")
+print("encoder", type(encoder) is Encoder, Encoder.codec is sj,
+      encoder.encode("\u301c", True).hex(), encoder.getstate())
+encoder.setstate(encoder.getstate())
+encoder.errors = "ignore"
+print("encode live", encoder.errors, encoder.encode("\U0001f600").hex(), encoder.reset())
+
+class Missing(MultibyteIncrementalDecoder):
+    pass
+
+class Invalid(MultibyteIncrementalDecoder):
+    codec = None
+
+try:
+    Missing()
+except AttributeError:
+    print("missing", "AttributeError")
+
+try:
+    Invalid()
+except TypeError:
+    print("invalid", "TypeError")

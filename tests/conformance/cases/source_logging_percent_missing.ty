@@ -1,0 +1,23 @@
+#:pylib-source logging,string
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import logging
+
+
+mapping: dict[str, object] = {"present": None}
+print("%(present)s" % mapping)
+try:
+    print("%(missing)s" % mapping)
+except KeyError as error:
+    print("dict", str(error))
+
+record = logging.LogRecord("audit", logging.INFO, "unit.py", 1, "message", (), None)
+try:
+    print("%(missing)s" % record.__dict__)
+except KeyError as error:
+    print("record dict", str(error))
+try:
+    print(logging.Formatter("%(missing)s").format(record))
+except ValueError as error:
+    print("formatter", str(error))

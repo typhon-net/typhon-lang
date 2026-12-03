@@ -1,0 +1,11 @@
+import traceback
+
+def make() -> list[tuple[str, int]]:
+    frames = traceback.StackSummary.from_list([('file.py', 17, 'first', None), ('file.py', 23, 'second', None)])
+    values: list[tuple[str, int]] = [(frame.name, frame.lineno) for frame in frames]
+    alias = values
+    values.append(('extra', 29))
+    print('alias', alias is values, len(alias))
+    return values
+
+print('values', make())

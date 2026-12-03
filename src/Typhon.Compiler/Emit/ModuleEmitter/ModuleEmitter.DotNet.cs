@@ -151,6 +151,17 @@ namespace Typhon.Compiler.Emit
             return null;
         }
 
+        // A qualified source re-export can emit a static native method without a CLR receiver in the source.
+        IReadOnlyList<MemberSig> NativeReExportMethods(AttributeExpr member)
+        {
+            if (DottedName(member.Target) is not string sourceName || ModuleRef(sourceName) is not ModuleInfo source ||
+                UsesRuntimeProjectMember(source, member.Name)) return null;
+            var (module, binding) = RuntimeReExport(source, member.Name);
+            return module != null && StdlibType(module) is string metadata
+                ? _r.GetMembers(metadata, binding).Where(candidate => candidate.IsMethod && candidate.IsStatic).ToList()
+                : null;
+        }
+
         /// <summary>Can the overload be called with these positional and named arguments (by count and names only)?</summary>
         static bool Applicable(Semantics.MemberSig m, int positional, List<string> named)
         {

@@ -52,6 +52,18 @@ namespace Typhon.Compiler.Emit
         void RecordExternalAttribute(AttributeExpr at, Expr value)
         {
             string vt = value is ConstExpr nc && nc.Kind == ConstKind.None ? TypeInference.NoneType : PyType(InferType(value)) ?? TypeInference.Unknown;
+            if (!_m.IsGdScript && DottedName(at.Target) is string moduleName && ModuleRef(moduleName) is ModuleInfo module &&
+                module.Globals.Contains(at.Name) && !UsesRuntimeProjectMember(module, at.Name))
+            {
+                // An importer can store a value outside the inferred source class.
+                if (Ti.Fields.TryGetValue(TypeInference.ModuleFieldsKey(module), out var fields) &&
+                    fields.TryGetValue(at.Name, out string fieldType) && fieldType != "dynamic" &&
+                    ClassDefOfKey(ClassKeyOfType(VisibleInferredType(module, fieldType), out _)) is ClassDef fieldClass &&
+                    ClassDefOfKey(ClassKeyOfType(vt, out _)) is ClassDef assignedClass && !IsProtocol(fieldClass) &&
+                    ProvesIncompatibleSourceClass(assignedClass, fieldClass))
+                    Obs.AddConflict(ModuleFieldKey(module, at.Name), "dynamic");
+                return;
+            }
             if (at.Target is NameExpr self && self.Id == "self")
             {
                 if (_cls == null) return;
@@ -87,6 +99,17 @@ namespace Typhon.Compiler.Emit
             if (ClassKeyOfType(InferType(at.Target), out _) is string ck && ClassDefOfKey(ck) is ClassDef cd &&
                 (!DeclaresMember(cd, at.Name) || CollectImplicitFields(cd).ContainsKey(at.Name)))
                 Obs.AddExternal(ck + "|" + at.Name, vt);
+        }
+
+        bool ProvesIncompatibleSourceClass(ClassDef assigned, ClassDef storage, int depth = 0)
+        {
+            if (assigned == storage || depth >= 20) return false;
+            // ClassModel has already lowered mixins to the bases retained in CLR output.
+            var resolver = ClassDeclarationResolver(assigned);
+            return assigned.Bases.All(basis =>
+                (basis is NameExpr { Id: "object" } && !resolver.IsShadowed("object")) ||
+                resolver.ResolveBase(basis, out var parent, out var metadata) &&
+                (parent != null ? ProvesIncompatibleSourceClass(parent, storage, depth + 1) : metadata != null));
         }
 
         ClassDef ImplicitFieldOwner(ClassDef c, string name, int depth = 0)
@@ -181,14 +204,33 @@ namespace Typhon.Compiler.Emit
                 {
                     if (f.Name != method) continue;
                     // The CLR wrapper of a Python-decorated method returns the decorator's result.
-                    if (ClassDeclarationResolver(k)._m.Ast.MethodDecorators.ContainsKey(f)) return true;
+                    var resolver = ClassDeclarationResolver(k);
+                    if (resolver._m.Ast.MethodDecorators.ContainsKey(f)) return true;
                     if (f.Returns != null && !(f.Returns is ConstExpr rc && rc.Kind == ConstKind.None)) return true;
                     var loc = LocalsAnalyzer.Analyze(f.Body, f.Params.Select(x => x.Name), null);
-                    if (loc.HasValueReturn || loc.HasYield) return true;
+                    if (loc.HasYield || loc.HasValueReturn && !resolver.UsesLiteralNoneOverrideReturn(k, f)) return true;
                 }
             }
             return false;
         }
+
+        bool UsesLiteralNoneOverrideReturn(ClassDef owner, FunctionDef method)
+        {
+            if (_m.IsGdScript || owner == null || owner.Bases.Count == 0 || !IsOrdinarySourceReturnSlot(owner, method) ||
+                method.Returns != null || method.Name == "__init__" ||
+                Visibility(method.Name, false) == "private" ||
+                AstWalker.ContainsOutsideNestedScopes(method.Body, node => node is ReturnStmt { Value: not null } result &&
+                    !IsNone(result.Value))) return false;
+            var (parent, inherited, _) = SourceOverrideSlot(owner, owner.Bases.FirstOrDefault(), method.Name);
+            return inherited != null && inherited.Params.Count == method.Params.Count &&
+                ClassDeclarationResolver(parent).IsOrdinarySourceReturnSlot(parent, inherited);
+        }
+
+        bool IsOrdinarySourceReturnSlot(ClassDef owner, FunctionDef method) =>
+            owner.Body.Contains(method) && !method.IsAsync && !method.HidesBaseMethod &&
+            !method.UsesObjectReturnSlot && method.TypeParams.Count == 0 && method.Decorators.Count == 0 &&
+            !_m.Ast.MethodDecorators.ContainsKey(method) && method.Params.Count > 0 &&
+            method.Params.All(parameter => parameter.Kind == ParamKind.Normal);
 
         /// <summary>Does another class of the method's family (base, subclass, a class its members were copied into) define it?</summary>
         bool FamilyDefinesElsewhere(ClassDef c, string method) =>

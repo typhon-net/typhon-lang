@@ -278,6 +278,10 @@ namespace Typhon.Compiler.Emit
                 // (also when the loop iterates late-bound itself, for bit, char in table with table an object: __iter_dyn(table))
                 if ((lateAsync || tup.Elts.Count < 2 || HasRepeatedUnpackTarget(tup.Elts) ||
                      HasLateNestedUnpack(tup.Elts, loopElem) || loopElem == "dynamic" || IsDynamicallyDispatched(f.Iter) || IsUnknownType(IterableType(f.Iter)) && !(f.Iter is NameExpr) ||
+                     // Tuple literals iterate through EmitList. Mixed tuple element
+                     // types become dynamic items even if the outer tuple's
+                     // ElementTypeOf reports object rather than dynamic.
+                     f.Iter is TupleExpr && (loopElem == "object" || loopElem == "object?") ||
                      lateItems || NeedsLateUnpackRebinding(tup.Elts, loopElem, f) ||
                      (loopElem == null || loopElem == "object") && f.Iter is CallExpr && UnpackPartTypes(loopElem, tup.Elts.Count) == null) &&
                     !tup.Elts.Any(e => e is StarredExpr))

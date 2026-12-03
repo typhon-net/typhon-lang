@@ -1,0 +1,7 @@
+writer setattr AttributeError readonly attribute
+state True False replace
+writable ignore
+reader setattr AttributeError readonly attribute
+state True False replace
+writable ignore
+retained streams b'A' A b'Z'

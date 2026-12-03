@@ -1,0 +1,26 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import codecs
+
+def check(name: str):
+    descriptor = codecs.lookup(name)
+    data = b"\x81\x60"
+    text = "A\u3042Z"
+    print(name, descriptor.name, descriptor is codecs.lookup(name),
+          hex(ord(data.decode(name))), hex(ord(bytearray(data).decode(name))),
+          text.encode(name).hex(), bytes(text, name).hex(), bytearray(text, name).hex())
+
+for name in ("CP932", "MS--Kanji", "Windows.31J", "932", "shift_jis", "S.JIS", "x-mac-japanese"):
+    check(name)
+
+print("utf8", "\u3042".encode().hex(), b"\xe3\x81\x82".decode() == "\u3042")
+print("cp437", b"\x82".decode("cp437") == "\u00e9")
+try:
+    b"\x81".decode("windows-1252")
+except UnicodeDecodeError as error:
+    print("cp1252 hole", error.encoding, error.start, error.end, error.reason)
+try:
+    codecs.lookup("japanese-public-alias-control-unknown")
+except LookupError:
+    print("unknown lookup")

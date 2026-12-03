@@ -1,0 +1,16 @@
+object-filter original
+callback original
+observe changed
+replacement changed original
+object-filter original
+callback original
+observe changed
+reject changed
+rejected False
+callable-object original
+callable-result original
+reject original
+callable-shadow False
+native True
+reject original
+shadow False

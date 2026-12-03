@@ -1,0 +1,14 @@
+#:pylib .
+import imported_type_global_fixture as provider
+from imported_type_global_fixture import Factory as create, Item
+
+print(create is Item, provider.Factory is create)
+print(create(7).value, provider.Factory(value=11).value)
+print(Item(13).value)
+
+
+def local(create):
+    return create("quoted")
+
+
+print(local(repr))

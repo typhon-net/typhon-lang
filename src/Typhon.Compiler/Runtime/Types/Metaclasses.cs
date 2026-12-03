@@ -148,11 +148,11 @@ namespace Typhon.Runtime
             builtins.property p => p.__get__(instance, owner),
             PyFunction function when instance != null => function.__get__(instance, owner),
             types.DynamicClassAttribute descriptor when instance == null => descriptor.__get__(null, owner),
-            object descriptor when instance == null => BindClassDescriptor(descriptor, owner),
+            object descriptor => BindCustomDescriptor(descriptor, instance, owner),
             _ => value,
         };
 
-        static object? BindClassDescriptor(object descriptor, Type owner)
+        static object? BindCustomDescriptor(object descriptor, object? instance, Type owner)
         {
             Type type = Builtins.__type_of(descriptor);
             if (type is not PyLocalDataClass && !type.IsDefined(typeof(PySourceAttribute), false))
@@ -164,7 +164,7 @@ namespace Typhon.Runtime
                 IDictionary members = declaration is PyLocalDataClass local
                     ? local.Members : Namespace(declaration) ?? PyClassDescriptors.DeclaredNamespace(declaration);
                 if (!members.Contains("__get__")) continue;
-                return Builtins.__invoke(members["__get__"], [descriptor, null, owner]);
+                return Builtins.__invoke(members["__get__"], [descriptor, instance, owner]);
             }
             return descriptor;
         }

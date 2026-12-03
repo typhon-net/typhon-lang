@@ -1,0 +1,22 @@
+class First(Exception):
+    def __init__(self):
+        self.source = 'first.ini'
+        self.lineno = 3
+class Second(Exception):
+    def __init__(self):
+        self.source = 'second.ini'
+        self.lineno = 8
+for error_value in (First(), Second()):
+    try:
+        raise error_value
+    except (First, Second) as error:
+        print(type(error).__name__, error.source, error.lineno, error.__traceback__ is not None)
+        try:
+            raise ValueError('inner')
+        except (ValueError, KeyError) as nested:
+            print('inner', type(nested).__name__)
+        print('outer', error.source)
+try:
+    raise ExceptionGroup('group', [ValueError('bad')])
+except (ExceptionGroup, TypeError) as error:
+    print('group', len(error.exceptions), type(error.exceptions[0]).__name__)

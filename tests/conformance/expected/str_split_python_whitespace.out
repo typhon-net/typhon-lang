@@ -1,0 +1,16 @@
+'' [] [] [] []
+' \t\x1c\x1f' [] [] [] []
+'word  ' ['word'] ['word  '] ['word'] ['word']
+'one two  ' ['one', 'two'] ['one two  '] ['one', 'two  '] ['one', 'two']
+'  one\x1c\x1f two\x1d  ' ['one', 'two'] ['one\x1c\x1f two\x1d  '] ['one', 'two\x1d  '] ['one', 'two']
+'  alpha\x1c\x1d beta\x1e\x1fgamma \t' ['alpha', 'beta', 'gamma'] ['alpha\x1c\x1d beta\x1e\x1fgamma \t'] ['alpha', 'beta\x1e\x1fgamma \t'] ['alpha', 'beta', 'gamma \t']
+'\xa0alpha\u2003beta\u3000' ['alpha', 'beta'] ['alpha\u2003beta\u3000'] ['alpha', 'beta\u3000'] ['alpha', 'beta']
+'a\u180eb\u200bc' ['a\u180eb\u200bc'] ['a\u180eb\u200bc'] ['a\u180eb\u200bc'] ['a\u180eb\u200bc']
+late ['alpha', 'beta', 'gamma'] ['alpha', 'beta\x1f gamma ']
+explicit ['', 'a', '', ''] ['::a::::'] ['', 'a::::']
+empty '' -1 empty separator
+empty '' 0 empty separator
+empty '' 1 empty separator
+empty 'word' -1 empty separator
+empty 'word' 0 empty separator
+empty 'word' 1 empty separator

@@ -1,0 +1,64 @@
+import codecs
+
+utf8_info = codecs.lookup("utf-8")
+from encodings import utf_8
+
+print("selected utf8 slots",
+      utf8_info.incrementalencoder is utf_8.IncrementalEncoder,
+      utf8_info.incrementaldecoder is utf_8.IncrementalDecoder)
+
+class Mark:
+    def encode(self, text: str, final: bool = False) -> bytes:
+        return b"!" if final else b"*"
+
+    def decode(self, data: bytes, final: bool = False) -> str:
+        return "!" if final else "*"
+
+def replacement(errors: str):
+    return Mark()
+
+def control(name: str):
+    text = "A\U0001f600Z"
+    data = text.encode(name)
+    print(name, "untouched",
+          b"".join(codecs.iterencode(["", "A", "\U0001f600Z"], name)) == data,
+          "".join(codecs.iterdecode([data[:1], data[1:3], data[3:]], name)) == text)
+
+    info = codecs.lookup(name)
+    old_encoder, old_decoder = info.incrementalencoder, info.incrementaldecoder
+    encoded = codecs.iterencode(["A", "B"], name)
+    decoded = codecs.iterdecode([data], name)
+    try:
+        info.incrementalencoder = replacement
+        info.incrementaldecoder = replacement
+        print(name, "live getters",
+              codecs.getincrementalencoder(name) is replacement,
+              codecs.getincrementaldecoder(name) is replacement)
+        print(name, "first", next(encoded).hex(), next(decoded) == "*")
+
+        info.incrementalencoder = old_encoder
+        info.incrementaldecoder = old_decoder
+        print(name, "saved instance", [part.hex() for part in encoded], list(decoded))
+
+        missing_encoder = codecs.iterencode(["A"], name)
+        missing_decoder = codecs.iterdecode([data], name)
+        info.incrementalencoder = None
+        info.incrementaldecoder = None
+        try:
+            next(missing_encoder)
+        except LookupError:
+            print(name, "empty encoder slot")
+        else:
+            print(name, "encoder slot bypassed")
+        try:
+            next(missing_decoder)
+        except LookupError:
+            print(name, "empty decoder slot")
+        else:
+            print(name, "decoder slot bypassed")
+    finally:
+        info.incrementalencoder = old_encoder
+        info.incrementaldecoder = old_decoder
+
+control("utf-8")
+control("utf-16")

@@ -1,0 +1,27 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+def typed(left: dict[str, int], right: dict[str, int]) -> dict[str, int]:
+    return left | right
+
+
+def late(left: Any, right: Any):
+    return left | right
+
+
+class Record:
+    def __init__(self):
+        self.user = "actual"
+        self.lineno = 7
+
+
+print(typed({"first": 1, "overlap": 2}, {"overlap": 3, "new": 4}))
+defaults = {"user": "fallback", "extra": "-"}
+record = Record()
+result = late(defaults, record.__dict__)
+print(result)
+print(defaults, record.__dict__)
+print(late({"first": 1}, {"first": "right", "second": None}))

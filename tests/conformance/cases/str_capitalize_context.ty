@@ -1,0 +1,34 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+from typing import Any
+
+
+def typed(value: str) -> None:
+    print(repr(value), repr(value.capitalize()))
+
+
+def late(value: Any) -> None:
+    print("late", repr(value.capitalize()))
+
+
+typed("\u03a3")
+typed("A\u03a3")
+typed("A\u03a3B")
+typed("A\u03a3 B")
+typed("A'\u03a3")
+typed("A\u03a3\u0301B")
+typed("A\u03a3\u0301 ")
+typed("A\u0345\u03a3")
+typed(" \u0345\u03a3")
+typed("A\u03a3\u0345A")
+typed("A\u03a3\u0345 ")
+typed("A\u03a3\u200dA")
+typed("A\u03a3\u0661A")
+typed("\u0130\u03a3")
+typed("A\u03a3\u0130")
+typed("\ud800\u03a3")
+typed("A\ud800\u03a3")
+typed("A\u03a3\ud800A")
+typed("\udc00Stra\xdfe")
+late("A\u03a3\u0345 ")

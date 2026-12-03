@@ -1,0 +1,5 @@
+objects True True True MultibyteCodec _multibytecodec
+methods True True True True True
+maps ('\uff5e', 2) ('\u301c', 2)
+points 4182a05a 4
+defaults (b'\x82\xa0', 1) ('\u3042', 2)

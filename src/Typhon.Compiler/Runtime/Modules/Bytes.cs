@@ -287,10 +287,12 @@ namespace Typhon.Runtime
             if (errors is not ("strict" or "ignore" or "replace" or "backslashreplace" or "xmlcharrefreplace" or
                 "namereplace" or "surrogateescape" or "surrogatepass") && name is ("ascii" or "us-ascii"))
                 return Ascii.IsValid(text) ? Encoding.ASCII.GetBytes(text) : EncodeAsciiWithCallback(text, errors);
-            bool useUtf8Policy = errors is not ("strict" or "ignore" or "replace" or "backslashreplace") &&
-                name is ("utf-8" or "utf8" or "u8" or "utf-8-sig");
+            bool useUtf8Codec = name is "utf-8" or "utf8" or "u8" or "utf-8-sig";
+            bool useUtf8Policy = useUtf8Codec && errors is not ("strict" or "ignore" or "replace" or "backslashreplace");
             bool useWidePolicy = name is ("utf-16" or "utf16" or "utf-16-le" or "utf-16le" or "utf-16-be" or "utf-16be" or
                                           "utf-32" or "utf32" or "utf-32-le" or "utf-32le" or "utf-32-be" or "utf-32be");
+            if (!useUtf8Codec && !useWidePolicy && Typhon.Stdlib.codecs.ResolveJapaneseCodec(encoding) is JapaneseCodePage japanese)
+                return japanese.EncodeWithErrors(text, errors);
             var codec = EncodingOf(encoding, useUtf8Policy || useWidePolicy ? "strict" : errors);
             if (UsesAsciiSurrogateEscape(codec, errors)) return EncodeAsciiSurrogateEscape(text);
             byte[] bytes;
@@ -532,8 +534,10 @@ namespace Typhon.Runtime
                 case "utf-32-be": case "utf-32be":
                     return DecodeWide(data, 0, bigEndian: true, width: 4, final: true, errors).Text;
             }
-            bool useUtf8Policy = name is ("utf-8" or "utf8" or "u8" or "utf-8-sig") &&
-                errors is not ("strict" or "ignore" or "replace" or "backslashreplace");
+            bool useUtf8Codec = name is "utf-8" or "utf8" or "u8" or "utf-8-sig";
+            if (!useUtf8Codec && Typhon.Stdlib.codecs.ResolveJapaneseCodec(encoding) is JapaneseCodePage japanese)
+                return japanese.DecodeWithErrors(data, errors);
+            bool useUtf8Policy = useUtf8Codec && errors is not ("strict" or "ignore" or "replace" or "backslashreplace");
             var codec = EncodingOf(encoding, useUtf8Policy || errors == "surrogatepass" ? "strict" : errors);
             if (UsesAsciiSurrogateEscape(codec, errors)) return DecodeAsciiSurrogateEscape(data);
             if (codec is UnicodeEncoding)

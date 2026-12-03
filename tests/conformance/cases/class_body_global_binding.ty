@@ -1,0 +1,11 @@
+# The first assignment reads the module binding, including inside an expression.
+value = []
+class Direct:
+    value = value
+class Wrapped:
+    value = (value,)
+class Rebound:
+    value = [1]
+    value = value
+print(Direct.value is value, Wrapped.value[0] is value)
+print(Rebound.value is value, Rebound.value == [1])

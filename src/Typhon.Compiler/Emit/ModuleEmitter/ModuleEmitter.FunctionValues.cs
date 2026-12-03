@@ -713,8 +713,10 @@ namespace Typhon.Compiler.Emit
             var locals = LocalsAnalyzer.Analyze(method.Body, method.Params.Select(parameter => parameter.Name), null);
             if (locals.HasYield) return false;
             if (method.Returns != null) return resolver.MapType(method.Returns, method, isReturn: true) == "void";
-            if (locals.HasValueReturn || resolver.ImplicitMethodResultIsDynamic(method, owner)) return false;
+            if (locals.HasValueReturn && !resolver.UsesLiteralNoneOverrideReturn(owner, method) ||
+                resolver.ImplicitMethodResultIsDynamic(method, owner)) return false;
             var nativeSlot = resolver.DotNetBaseMethod(owner, method);
+            if (locals.HasValueReturn && (nativeSlot != null || resolver.InheritedImplicitObjectReturn(method, owner))) return false;
             return nativeSlot?.ReturnsDynamic != true && !NativeObjectReturnSlot(nativeSlot);
         }
 

@@ -1,0 +1,12 @@
+bytes 6227415c7830305c78666627 12
+int 2d3233 3
+none 4e6f6e65 4
+custom-str 4182a0005a 4
+text-nul 41005a 3
+data-nul ('A\x00Z', 3)
+cp932-nul-tail '\uff5e' 2
+shift-jis-nul-tail '\u301c' 2
+nul-first LookupError 'no such codec is supported.'
+unknown-nul-tail LookupError 'no such codec is supported.'
+encode-policy-nul ValueError 'embedded null character'
+decode-policy-nul ValueError 'embedded null character'

@@ -1,0 +1,117 @@
+import codecs
+
+def make_encoder(name: str, errors: str):
+    return codecs.getincrementalencoder(name)(errors)
+
+def make_decoder(name: str, errors: str):
+    return codecs.getincrementaldecoder(name)(errors)
+
+def state(decoder):
+    pending, flag = decoder.getstate()
+    return pending.hex() or "-", flag
+
+def named_policies(name: str):
+    for errors in ("replace", "ignore"):
+        decoder = make_decoder(name, errors)
+        print(errors, "decode initial", decoder.decode(b"A\x82"), state(decoder))
+        result = decoder.decode(b"Z\x82")
+        print(errors, "decode joined", result == ("\ufffdZ" if errors == "replace" else "Z"), state(decoder))
+        result = decoder.decode(b"", final=True)
+        print(errors, "decode flush", result == ("\ufffd" if errors == "replace" else ""), state(decoder))
+        encoder = make_encoder(name, errors)
+        print(errors, "encode chunks", encoder.encode("A\U0001f600").hex(),
+              encoder.encode("\u3042Z", final=True).hex(), encoder.getstate())
+
+def callback_flush(name: str):
+    seen = []
+
+    def callback(error):
+        if len(seen) >= 2:
+            raise RuntimeError("final flush callback limit")
+        first = len(seen) == 0
+        print("flush callback", error.object.hex(), error.start, error.end, error.reason,
+              first or (error is seen[0]), error.args[3])
+        seen.append(error)
+        if first:
+            return ("?", error.end)
+        return ("!", -2)
+
+    codecs.register_error("japanese_incremental_flush", callback)
+    decoder = make_decoder(name, "japanese_incremental_flush")
+    print("flush result", decoder.decode(b"A\x82Z\x82", final=True), state(decoder), len(seen))
+    print("flush resume", decoder.decode(b"\xa0Z", final=True) == "Z\u3042Z", state(decoder), len(seen))
+
+def callback_failure(name: str):
+    seen = []
+
+    def fail(error):
+        if len(seen) >= 2:
+            raise RuntimeError("failing callback limit")
+        seen.append(error)
+        print("failing callback", error.object.hex(), error.start, error.end, error.reason)
+        raise ValueError("callback failed")
+
+    codecs.register_error("japanese_incremental_failure", fail)
+    decoder = make_decoder(name, "japanese_incremental_failure")
+    decoder.decode(b"\x82")
+    try:
+        decoder.decode(b"\xa0\x81", final=True)
+    except ValueError as error:
+        print("failed flush", str(error), state(decoder))
+    print("retry flush", decoder.decode(b"\xa0", final=True) == "\u3042", state(decoder))
+
+    decoder.decode(b"\x82")
+    try:
+        decoder.decode(b"Z", final=True)
+    except ValueError as error:
+        print("failed ordinary", str(error), state(decoder))
+    print("retry ordinary", decoder.decode(b"Z", final=True), state(decoder))
+
+def callback_overflow(name: str):
+    seen = []
+
+    def rewind(error):
+        if len(seen) >= 1:
+            raise RuntimeError("pending overflow callback limit")
+        seen.append(error)
+        return ("!", 0)
+
+    codecs.register_error("japanese_incremental_overflow", rewind)
+    decoder = make_decoder(name, "japanese_incremental_overflow")
+    decoder.decode(b"\x82")
+    try:
+        decoder.decode(b"\xa0123456\x81", final=True)
+    except UnicodeDecodeError as error:
+        print("rewind overflow", error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    print("overflow state", state(decoder), len(seen))
+
+def callback_encode(name: str):
+    seen = []
+
+    def next_error(error):
+        if len(seen) != 1:
+            raise RuntimeError("encode callback limit")
+        print("encode next", error.object == "\U0001f600Z", error.start, error.end, error.reason)
+        seen.append(error)
+        return (b"\xff", error.end)
+
+    def first_error(error):
+        if len(seen) != 0:
+            raise RuntimeError("encode callback limit")
+        print("encode first", error.object == "A\U0001f600", error.start, error.end, error.reason)
+        seen.append(error)
+        codecs.register_error("japanese_incremental_encode", next_error)
+        return ("\u3042", error.end)
+
+    codecs.register_error("japanese_incremental_encode", first_error)
+    encoder = make_encoder(name, "japanese_incremental_encode")
+    print("callback encode first", encoder.encode("A\U0001f600").hex(), encoder.getstate())
+    print("callback encode final", encoder.encode("\U0001f600Z", final=True).hex(), encoder.getstate(), len(seen))
+
+for name in ("cp932", "shift_jis"):
+    print(name)
+    named_policies(name)
+    callback_flush(name)
+    callback_failure(name)
+    callback_overflow(name)
+    callback_encode(name)

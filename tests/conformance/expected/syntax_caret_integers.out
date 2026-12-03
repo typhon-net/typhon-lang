@@ -1,0 +1,6 @@
+single ['  File "file.py", line 3\n', '    abcde\n', '      ^\n', 'SyntaxError: problem\n']
+range ['  File "file.py", line 3\n', '    abcde\n', '     ^^^\n', 'SyntaxError: problem\n']
+missing ['  File "file.py", line 3\n', '    abcde\n', 'SyntaxError: problem\n']
+before-indent ['  File "file.py", line 3\n', '    abcde\n', 'SyntaxError: problem\n']
+mixed-line ['  File "file.py", line 3\n', '    abcde\n', '     ^^^\n', 'SyntaxError: problem\n']
+mixed-end-line ['  File "file.py", line 3\n', '    abcde\n', '     ^^^\n', 'SyntaxError: problem\n']

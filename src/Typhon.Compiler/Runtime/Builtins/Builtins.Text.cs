@@ -490,7 +490,7 @@ namespace Typhon.Runtime
                 {
                     if (mapping == null || mapping is string || mapping is ITuple) throw new ArgumentException("format requires a mapping");
                     usedMapping = true;
-                    value = mapping is IDictionary nd ? nd[key] : ((dynamic)mapping)[key];
+                    value = __getitem(mapping, key);
                 }
                 else value = Next();
 
@@ -695,8 +695,7 @@ namespace Typhon.Runtime
 
             object? FieldValue(string field)
             {
-                int start = field.IndexOfAny(FormatAccess);
-                if (start < 0) start = field.Length;
+                int start = FormatFieldHeadEnd(field);
                 string name = field.Substring(0, start);
                 object? value;
                 if (name.Length == 0)
@@ -715,29 +714,15 @@ namespace Typhon.Runtime
 
                 while (start < field.Length)
                 {
-                    char access = field[start++];
-                    int end = access switch
-                    {
-                        '.' => field.IndexOfAny(FormatAccess, start),
-                        '[' => field.IndexOf(']', start),
-                        _ => throw new ArgumentException("Only '.' or '[' may follow ']' in format field specifier"),
-                    };
-                    if (end < 0) end = field.Length;
-                    string part = field.Substring(start, end - start);
-                    if (part.Length == 0) throw new ArgumentException("Empty attribute in format string");
-                    if (access == '.')
-                    {
+                    var (attribute, part) = ReadFormatAccess(field, ref start);
+                    if (attribute)
                         value = getattr(value, part);
-                        start = end;
-                    }
                     else
                     {
-                        if (end == field.Length) throw new ArgumentException("Missing ']' in format string");
                         object key = TryFormatIndex(part, out var item)
                             ? item <= long.MaxValue ? (object)(long)item : item
                             : part;
                         value = __getitem(value, key);
-                        start = end + 1;
                     }
                 }
                 return value;
@@ -758,54 +743,19 @@ namespace Typhon.Runtime
                         throw new ArgumentException($"Single '{c}' encountered in format string");
                     if (depth > 1) throw new ArgumentException("Max string recursion exceeded");
 
-                    int start = ++i;
-                    while (i < template.Length && template[i] is not ('!' or ':' or '}'))
-                    {
-                        if (template[i] == '{') throw new ArgumentException("unexpected '{' in field name");
-                        if (template[i] == '[')
-                        {
-                            i = template.IndexOf(']', i + 1);
-                            if (i < 0) throw new ArgumentException("expected '}' before end of string");
-                        }
-                        i++;
-                    }
-                    if (i == template.Length) throw new ArgumentException("expected '}' before end of string");
-                    string field = template.Substring(start, i - start);
-                    char conversion = '\0';
-                    if (template[i] == '!')
-                    {
-                        if (++i == template.Length) throw new ArgumentException("end of string while looking for conversion specifier");
-                        conversion = template[i++];
-                        if (i == template.Length || template[i] is not (':' or '}'))
-                            throw new ArgumentException("expected ':' after conversion specifier");
-                    }
+                    var (field, conversion) = ReadFormatFieldHeader(template, ref i);
                     object? value = FieldValue(field);
                     value = conversion switch
                     {
-                        '\0' => value,
-                        's' => str(value),
-                        'r' => repr(value),
-                        'a' => ascii(value),
+                        null => value,
+                        "s" => str(value),
+                        "r" => repr(value),
+                        "a" => ascii(value),
                         _ => throw new ArgumentException($"Unknown conversion specifier {conversion}"),
                     };
 
-                    string spec = "";
-                    if (template[i] == ':')
-                    {
-                        start = ++i;
-                        int nested = 0;
-                        while (i < template.Length)
-                        {
-                            char token = template[i];
-                            if (token == '}' && nested == 0) break;
-                            if (token == '{') nested++;
-                            else if (token == '}') nested--;
-                            i++;
-                        }
-                        if (i == template.Length) throw new ArgumentException("unmatched '{' in format spec");
-                        spec = template.Substring(start, i - start);
-                        if (spec.Contains('{')) spec = Render(spec, depth + 1);
-                    }
+                    string spec = ReadFormatSpecification(template, ref i);
+                    if (spec.Contains('{')) spec = Render(spec, depth + 1);
                     result.Append(format(value, spec));
                 }
                 return result.ToString();
@@ -816,6 +766,127 @@ namespace Typhon.Runtime
             target is string fmt ? str_format(fmt, args, keywords) : __invoke_kw((object?)getattr(target, "format"), args, keywords);
 
         static readonly char[] FormatAccess = { '.', '[' };
+
+        static readonly char[] FormatBraces = { '{', '}' };
+
+        internal static IEnumerable<(string Literal, string? Field, string? Spec, string? Conversion)> ParseFormatTemplate(
+            string template)
+        {
+            for (int start = 0; start < template.Length;)
+            {
+                int brace = template.IndexOfAny(FormatBraces, start);
+                if (brace < 0)
+                {
+                    yield return (template[start..], null, null, null);
+                    yield break;
+                }
+
+                char token = template[brace];
+                if (brace + 1 < template.Length && template[brace + 1] == token)
+                {
+                    // An escaped brace completes a literal row and contributes one copy of itself.
+                    yield return (template[start..(brace + 1)], null, null, null);
+                    start = brace + 2;
+                    continue;
+                }
+
+                if (token == '}' || brace == template.Length - 1)
+                    throw new ArgumentException($"Single '{token}' encountered in format string");
+                string literal = template[start..brace];
+                var (field, conversion) = ReadFormatFieldHeader(template, ref brace);
+                string spec = ReadFormatSpecification(template, ref brace);
+                yield return (literal, field, spec, conversion);
+                start = brace + 1;
+            }
+        }
+
+        static (string Field, string? Conversion) ReadFormatFieldHeader(string template, ref int end)
+        {
+            int start = ++end;
+            while (end < template.Length && template[end] is not ('!' or ':' or '}'))
+            {
+                if (template[end] == '{') throw new ArgumentException("unexpected '{' in field name");
+                if (template[end] == '[')
+                {
+                    end = template.IndexOf(']', end + 1);
+                    if (end < 0) throw new ArgumentException("expected '}' before end of string");
+                }
+                end++;
+            }
+            if (end == template.Length) throw new ArgumentException("expected '}' before end of string");
+            string field = template[start..end];
+            if (template[end] != '!') return (field, null);
+
+            if (++end == template.Length) throw new ArgumentException("end of string while looking for conversion specifier");
+            string conversion = char.IsSurrogatePair(template, end) ? template.Substring(end, 2) : CharStr(template[end]);
+            end += conversion.Length;
+            if (end == template.Length || template[end] is not (':' or '}'))
+                throw new ArgumentException("expected ':' after conversion specifier");
+            return (field, conversion);
+        }
+
+        static string ReadFormatSpecification(string template, ref int end)
+        {
+            if (template[end] != ':') return "";
+            int start = ++end;
+            int nested = 0;
+            while (end < template.Length)
+            {
+                char token = template[end];
+                if (token == '}' && nested == 0) break;
+                if (token == '{') nested++;
+                else if (token == '}') nested--;
+                end++;
+            }
+            if (end == template.Length) throw new ArgumentException("unmatched '{' in format spec");
+            return template[start..end];
+        }
+
+        static int FormatFieldHeadEnd(string field)
+        {
+            int end = field.IndexOfAny(FormatAccess);
+            return end < 0 ? field.Length : end;
+        }
+
+        static (bool Attribute, string Name) ReadFormatAccess(string field, ref int start)
+        {
+            char access = field[start++];
+            int end = access switch
+            {
+                '.' => field.IndexOfAny(FormatAccess, start),
+                '[' => field.IndexOf(']', start),
+                _ => throw new ArgumentException("Only '.' or '[' may follow ']' in format field specifier"),
+            };
+            if (end < 0 && access == '[') throw new ArgumentException("Missing ']' in format string");
+            if (end < 0) end = field.Length;
+            if (end == start) throw new ArgumentException("Empty attribute in format string");
+            string name = field[start..end];
+            start = access == '.' ? end : end + 1;
+            return (access == '.', name);
+        }
+
+        internal static (object First, PyIterator<(bool Attribute, object Key)> Accessors) SplitFormatField(string field)
+        {
+            int end = FormatFieldHeadEnd(field);
+            return (ParseFormatComponent(field[..end]), new PyIterator<(bool, object)>(Accesses(field, end).GetEnumerator()));
+
+            static IEnumerable<(bool Attribute, object Key)> Accesses(string field, int start)
+            {
+                while (start < field.Length)
+                {
+                    var (attribute, part) = ReadFormatAccess(field, ref start);
+                    yield return (attribute, attribute ? part : ParseFormatComponent(part));
+                }
+            }
+
+            static object ParseFormatComponent(string part)
+            {
+                if (!TryFormatIndex(part, out var value)) return part;
+                if (value > (IntPtr.Size == 8 ? long.MaxValue : int.MaxValue))
+                    throw new ArgumentException("Too many decimal digits in format string");
+                return (long)value;
+            }
+        }
 
         static bool TryFormatIndex(string text, out BigInteger value)
         {
@@ -992,16 +1063,30 @@ namespace Typhon.Runtime
             return index is BigInteger wide ? checked((long)wide) : (long)index;
         }
 
+        static class PythonSplitWhitespace
+        {
+            internal static readonly char[] Separators = Enumerable.Range(0, char.MaxValue + 1)
+                .Select(codeUnit => (char)codeUnit)
+                .Where(Typhon.Stdlib.textwrap.IsPySpace)
+                .ToArray();
+        }
+
         public static List<string> split(this string s, [Optional, DefaultParameterValue(null)] string? sep, [Optional] object? maxsplit)
         {
             long limit = ReferenceEquals(maxsplit, Type.Missing) ? -1 : StringSize(maxsplit);
             int parts1 = limit < 0 ? -1 : (int)Math.Min(limit, int.MaxValue - 1L) + 1;
             if (sep == null)
             {
-                var parts = s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (parts1 < 0 || parts.Length <= parts1) return parts.ToList();
-                return s.TrimStart().Split((char[]?)null, parts1, StringSplitOptions.RemoveEmptyEntries).ToList();
+                var separators = PythonSplitWhitespace.Separators;
+                if (limit == 0)
+                {
+                    string remainder = s.TrimStart(separators);
+                    return remainder.Length == 0 ? new List<string>() : new List<string> { remainder };
+                }
+                return (parts1 < 0 ? s.Split(separators, StringSplitOptions.RemoveEmptyEntries)
+                    : s.Split(separators, parts1, StringSplitOptions.RemoveEmptyEntries)).ToList();
             }
+            if (sep.Length == 0) throw new ArgumentException("empty separator");
             return (parts1 < 0 ? s.Split(sep) : s.Split(sep, parts1)).ToList();
         }
         public static List<string> splitlines(this string s) => splitlines(s, false);
@@ -1319,7 +1404,9 @@ namespace Typhon.Runtime
         public static bool isupper(this string s) => s.Any(char.IsLetter) && !s.Any(char.IsLower);
         public static bool islower(this string s) => s.Any(char.IsLetter) && !s.Any(char.IsUpper);
         public static string title(this string s) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(s.ToLowerInvariant());
-        public static string capitalize(this string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1).ToLowerInvariant();
+        public static string capitalize(this string s) => s.Length == 0 ? s :
+            Ascii.IsValid(s.AsSpan()) ? char.ToUpperInvariant(s[0]) + s.Substring(1).ToLowerInvariant() :
+            Typhon.Stdlib.unicodedata.CapitalizeUnicode(s);
         public static string zfill(this string s, object? width)
         {
             long size = StringSize(width);

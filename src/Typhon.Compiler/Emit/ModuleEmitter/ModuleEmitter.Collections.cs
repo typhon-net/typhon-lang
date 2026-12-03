@@ -470,6 +470,34 @@ namespace Typhon.Compiler.Emit
             return string.Join(" ", statements);
         }
 
+        // A physically CLR array result gives its lambda parameter ordinary CLR
+        // interop provenance, distinct from a Python Any-valued sequence.
+        readonly HashSet<Dictionary<string, string>> _clrArrayLambdaScopes = new HashSet<Dictionary<string, string>>();
+
+        bool NativeClrComprehensionParameter(Expr receiver, CallExpr call)
+        {
+            if (receiver is not NameExpr name) return false;
+            bool provenance = false;
+            foreach (var scope in _lambdaParams)
+                if (scope.ContainsKey(name.Id)) { provenance = _clrArrayLambdaScopes.Contains(scope); break; }
+            if (!provenance || call.Func is not AttributeExpr method || _r == null ||
+                call.Args.Any(arg => arg.Name != null || arg.Star || arg.DoubleStar || LateBoundArg(arg.Value))) return false;
+            var candidates = _r.GetMembers("System.Object", method.Name)
+                .Where(m => m.IsMethod && !m.IsStatic && Applicable(m, call.Args.Count, new List<string>())).ToList();
+            return candidates.Count == 1;
+        }
+
+        bool IsClrObjectArraySource(Expr expression)
+        {
+            if (expression is not CallExpr call || call.Func is not AttributeExpr method ||
+                call.Args.Any(arg => arg.Name != null || arg.Star || arg.DoubleStar || LateBoundArg(arg.Value)) ||
+                TyphonCallee(call, out _) != null || ClassKeyOfType(InferType(method.Target), out _) != null ||
+                DotNetMeta(InferType(method.Target)) is not string metadata || IsNativePythonClass(metadata) ||
+                DotNetOverloads(call) is not { Count: > 0 } methods) return false;
+            var applicable = methods.Where(m => m.IsMethod && !m.IsStatic && Applicable(m, call.Args.Count, new List<string>())).ToList();
+            return applicable.Count == 1 && (applicable[0].Type is "object[]" or "global::System.Object[]" or "System.Object[]");
+        }
+
         bool ProjectionUsesDynamic(Expr expression) =>
             IsDynamicallyDispatched(expression) ||
             expression is BinOpExpr binary && ArithmeticOps.Contains(binary.Op) &&
@@ -515,23 +543,37 @@ namespace Typhon.Compiler.Emit
                     deconstruct = $"var ({pattern}) = {param};";
                 }
                 else { param = NewTmp("c"); deconstruct = $"var {DeconstructionPattern(g.Target)} = {param};"; }
-                _lambdaParams.Push(bound.ToDictionary(name => name, Esc));
+                var lambdaScope = bound.ToDictionary(name => name, Esc);
+                bool clrArray = g.Target is NameExpr && (elemType is "object" or "object?") && IsClrObjectArraySource(g.Iter);
+                _lambdaParams.Push(lambdaScope);
+                if (clrArray) _clrArrayLambdaScopes.Add(lambdaScope);
                 string Lambda(string body) => deconstruct == null ? $"{param} => {body}" : $"{param} => {{ {deconstruct} return {body}; }}";
                 foreach (var cond in g.Ifs) seq = $"{Paren(seq)}.Where({Lambda(Cond(cond))})";
                 string result;
                 if (i == c.Generators.Count - 1)
                 {
                     string elt = c.Kind == ComprehensionKind.Dict ? $"({EmitValue(c.Elt)}, {EmitValue(c.ValueElt)})" : EmitElementAs(c.Elt, targetElem);
-                    if (c.Kind != ComprehensionKind.Dict && ProjectionUsesDynamic(c.Elt))
+                    bool contextualTuple = _big && c.Kind == ComprehensionKind.List && c.Elt is TupleExpr projected &&
+                        TupleElementTypes(targetElem) is List<string> slots && slots.Count >= 2 &&
+                        slots.Count == projected.Elts.Count && slots.Contains(TypeInference.BigInt) &&
+                        !projected.Elts.Any(item => item is StarredExpr);
+                    if (c.Kind != ComprehensionKind.Dict && !contextualTuple && ProjectionUsesDynamic(c.Elt))
                     {
                         // LINQ infers dynamic from late argument dispatch even when the callable's result type is known.
                         string projection = targetElem ?? PyType(InferType(c.Elt));
                         if (!IsUnknownType(projection) && projection != "void")
                             elt = $"({projection}){Paren(elt)}";
                     }
-                    result = $"{Paren(seq)}.Select({Lambda(elt)})";
+                    if (contextualTuple)
+                    {
+                        string local = NewTmp("tupleValue");
+                        string prefix = deconstruct == null ? "" : deconstruct + " ";
+                        result = $"{Paren(seq)}.Select({param} => {{ {prefix}{targetElem} {local} = {elt}; return {local}; }})";
+                    }
+                    else result = $"{Paren(seq)}.Select({Lambda(elt)})";
                 }
                 else result = $"{Paren(seq)}.SelectMany({Lambda(Gen(i + 1))})";
+                if (clrArray) _clrArrayLambdaScopes.Remove(lambdaScope);
                 _lambdaParams.Pop();
                 return result;
             }

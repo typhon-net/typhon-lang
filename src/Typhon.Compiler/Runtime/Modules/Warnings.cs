@@ -19,6 +19,7 @@ namespace Typhon.Stdlib
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Linq;
+    using System.Numerics;
     using System.Runtime.CompilerServices;
     using Typhon.Runtime;
 
@@ -54,14 +55,14 @@ namespace Typhon.Stdlib
         internal static readonly PyClosure _showwarning_orig = new PyClosure("showwarning", (a, kw) =>
         {
             var args = PyClosure.Args("showwarning", new[] { "message", "category", "filename", "lineno", "file", "line" }, a, kw, false);
-            var msg = new WarningMessage(Arg(args, 0), Arg(args, 1) as Type, Builtins.str(Arg(args, 2)), Convert.ToInt64(Arg(args, 3) ?? 0L), Arg(args, 4), Arg(args, 5) as string);
+            var msg = new WarningMessage(Arg(args, 0), Arg(args, 1) as Type, Builtins.str(Arg(args, 2)), Builtins.ToClrInt64(Arg(args, 3) ?? 0L), Arg(args, 4), Arg(args, 5) as string);
             ShowImpl(msg);
             return null;
         });
         internal static readonly PyClosure _formatwarning_orig = new PyClosure("formatwarning", (a, kw) =>
         {
             var args = PyClosure.Args("formatwarning", new[] { "message", "category", "filename", "lineno", "line" }, a, kw, false);
-            return FormatImpl(new WarningMessage(Arg(args, 0), Arg(args, 1) as Type, Builtins.str(Arg(args, 2)), Convert.ToInt64(Arg(args, 3) ?? 0L), null, Arg(args, 4) as string));
+            return FormatImpl(new WarningMessage(Arg(args, 0), Arg(args, 1) as Type, Builtins.str(Arg(args, 2)), Builtins.ToClrInt64(Arg(args, 3) ?? 0L), null, Arg(args, 4) as string));
         });
         static object? Arg(object?[] a, int i) => i < a.Length ? a[i] : null;
 
@@ -488,6 +489,9 @@ namespace Typhon.Stdlib
         /// <summary>The Python version _deprecated compares remove= with (Typhon follows CPython 3.15).</summary>
         static readonly (long, long, long, string, long) Version = (3, 15, 0, "final", 0);
 
+        static BigInteger VersionPart(object? value) =>
+            value is BigInteger integer ? integer : Convert.ToInt64(value);
+
         /// <summary>
         /// _deprecated(name, message=_DEPRECATED_MSG, *, remove): the stdlib's helper. A DeprecationWarning at the caller of
         /// the deprecated module's code, or RuntimeError when Python version remove=(major, minor) is already here.
@@ -495,9 +499,15 @@ namespace Typhon.Stdlib
         public static void _deprecated(string name, string message = _DEPRECATED_MSG, object? remove = null, object? _version = null)
         {
             var r = remove as ITuple ?? throw new InvalidCastException("_deprecated() missing required keyword-only argument: 'remove'");
-            long rmaj = Convert.ToInt64(r[0]), rmin = Convert.ToInt64(r[1]);
-            long vmaj = Version.Item1, vmin = Version.Item2; string level = Version.Item4;
-            if (_version is ITuple v) { vmaj = Convert.ToInt64(v[0]); vmin = Convert.ToInt64(v[1]); level = v.Length > 3 ? Builtins.str(v[3]) : "final"; }
+            BigInteger rmaj = VersionPart(r[0]), rmin = VersionPart(r[1]);
+            BigInteger vmaj = Version.Item1, vmin = Version.Item2;
+            string level = Version.Item4;
+            if (_version is ITuple v)
+            {
+                vmaj = VersionPart(v[0]);
+                vmin = VersionPart(v[1]);
+                level = v.Length > 3 ? Builtins.str(v[3]) : "final";
+            }
             string removeText = $"{rmaj}.{rmin}";
             if ((vmaj, vmin).CompareTo((rmaj, rmin)) > 0 || (vmaj == rmaj && vmin == rmin && level != "alpha"))
                 throw new InvalidOperationException($"{Builtins.repr(name)} was slated for removal after Python {removeText} alpha");

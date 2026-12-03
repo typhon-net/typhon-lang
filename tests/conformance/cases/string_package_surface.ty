@@ -1,0 +1,16 @@
+from string import Formatter, Template, ascii_letters, capwords
+from string.templatelib import Template as InterpolationTemplate
+
+print("constants", len(ascii_letters), capwords(" aBc  dEf "))
+template = Template("$name $$ ${value} $unknown")
+print("template", template.safe_substitute({"name": "first", "value": 7}, name="second"))
+print("identifiers", template.is_valid(), template.get_identifiers())
+try:
+    template.substitute(name="second", value=7)
+except KeyError as error:
+    print("missing", error.args[0])
+
+formatter = Formatter()
+print("formatter", formatter.format("{0[code]:>4} {name!s}", {"code": 7}, name="example"))
+print("parts", list(formatter.parse("prefix {name!r:>3} suffix")))
+print("separate", Template is InterpolationTemplate, InterpolationTemplate("plain").strings)

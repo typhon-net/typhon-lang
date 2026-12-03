@@ -112,8 +112,8 @@ namespace Typhon.Stdlib
         public static dynamic zip(object a, object b) => Builtins.zip((dynamic)a, (dynamic)b);
         public static dynamic zip(object a, object b, object c) => Builtins.zip((dynamic)a, (dynamic)b, (dynamic)c);
 
-        public static dynamic? getattr(object? o, string name) => Builtins.getattr(o, name);
-        public static dynamic? getattr(object? o, string name, object? @default) => Builtins.getattr(o, name, @default);
+        public static dynamic? getattr(object? o, object? name) => Builtins.getattr(o, name);
+        public static dynamic? getattr(object? o, object? name, object? @default) => Builtins.getattr(o, name, @default);
         public static bool hasattr(object? o, string name) => Builtins.hasattr(o, name);
         public static void setattr(object? o, string name, object? value) => Builtins.setattr(o, name, value);
         public static void delattr(object? o, string name) => Builtins.delattr(o, name);

@@ -1,0 +1,5 @@
+write 3 3
+header 17 True
+prefix b'ab' 2
+rewind 0 b'abc'
+borrowed True

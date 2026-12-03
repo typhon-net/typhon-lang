@@ -218,6 +218,7 @@ namespace Typhon.Compiler.Emit
                     return "dynamic";
                 case AttributeExpr tupleField when TupleFieldOwner(tupleField) != null:
                     return "global::Typhon.Runtime.PyTupleGetter";
+                case AttributeExpr classData when SourceClassDescriptorReceiver(classData, out _): return "dynamic";
                 case AttributeExpr shadowed when IsInstanceClassDefault(shadowed) || NeedsSubclassAttributeLookup(shadowed) || UsesNativeInheritedFallback(shadowed): return "dynamic";
                 case AttributeExpr sm when InstanceMethodMayBeShadowed(sm): return "dynamic";
                 case AttributeExpr dict0 when dict0.Name == "__dict__": return "dynamic";
@@ -452,7 +453,8 @@ namespace Typhon.Compiler.Emit
                 return InferType(new CallExpr { Func = aliasTarget, Args = call.Args, Line = call.Line, Col = call.Col });
             if (CallableObjectCall(call) is CallExpr objectCall) return InferType(objectCall);
             if (FunctionValueCallType(call) is string fnCallType) return fnCallType;
-            if (NativeVoidInstanceCall(call) != null) return "dynamic";
+            if (call.Func is AttributeExpr native && IsNativeCallableAttribute(native) ||
+                NativeVoidInstanceCall(call) != null) return "dynamic";
             // an object whose attributes exist only at run time (argparse.Namespace(a=1)): late-bound, as its annotation is
             if (DottedName(call.Func) is string lbt && !IsShadowed(lbt.Split('.')[0]) && IsLateBoundDotNetType(lbt)) return "dynamic";
             if (IsDataclassReplace(call)) { string rt0 = InferType(call.Args[0].Value); return rt0 == TypeInference.Pending ? rt0 : rt0 ?? "dynamic"; }
@@ -502,6 +504,8 @@ namespace Typhon.Compiler.Emit
                     IsRuntimeModuleAttribute(mc)) return "dynamic";
                 if (ot != null && MemberType(ot, mc.Name, method: true) is string objRet) return objRet;
                 if (DotNetResultType(mc.Target, mc.Name, call) is string netRet) return netRet;
+                if (NativeReExportMethods(mc) is { Count: > 0 } reExport &&
+                    MemberResultType(reExport, call) is string reExportResult) return reExportResult;
                 // Unspecialized source methods can still have a dynamic CLR result.
                 // This includes **kwargs methods and methods in source virtual slots.
                 if (!_m.IsGdScript && ClassKeyOfType(ot, out _) is string sourceKey &&
@@ -722,7 +726,11 @@ namespace Typhon.Compiler.Emit
                 return PyTuplePrefix + (HomogeneousTupleItem(l) ?? HomogeneousTupleItem(r)) + ">";
             if (b.Op == "+" && TupleElementTypes(l) is List<string> tl && TupleElementTypes(r) is List<string> tr)
                 return tl.Count == 0 ? r : tr.Count == 0 ? l : "(" + string.Join(", ", tl.Concat(tr)) + ")";
-            if (b.Op == "|" && IsDictType(l) && IsDictType(r)) return l;
+            if (b.Op == "|" && IsDictType(l) && IsDictType(r))
+            {
+                var (key, matching) = DictUnionShape(l, r);
+                return matching ? l : $"OrderedDictionary<{key}, dynamic>";
+            }
             if (ArithmeticOps.Contains(b.Op) || IsBitwiseOperator(b.Op) &&
                 (l == "bool" && IsIntegral(r) || r == "bool" && IsIntegral(l)))
             {

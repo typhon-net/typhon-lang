@@ -1,0 +1,6 @@
+direct ok ['receiver', 'get', 'argument', ('construct', 'ok')]
+override ok ['receiver', 'derived get', 'argument', ('construct', 'ok')]
+saved True ok ['receiver', 'get', 'argument', ('construct', 'ok')]
+statement ['receiver', 'get', 'argument', ('construct', 'ok')]
+error lookup ['receiver', 'missing get']
+ordinary CONTROL

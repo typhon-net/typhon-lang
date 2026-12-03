@@ -1,0 +1,47 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import _codecs_jp
+
+
+class Label:
+    def __str__(self):
+        return "Aあ\x00Z"
+
+
+def lookup(label, name):
+    try:
+        text, consumed = _codecs_jp.getcodec(name).decode(b"\x81\x60")
+    except Exception as error:
+        print(label, type(error).__name__, ascii(str(error)))
+    else:
+        print(label, ascii(text), consumed)
+
+
+def encoded(label, value, errors="strict"):
+    try:
+        data, consumed = codec.encode(value, errors)
+    except Exception as error:
+        print(label, type(error).__name__, ascii(str(error)))
+    else:
+        print(label, data.hex(), consumed)
+
+
+codec = _codecs_jp.getcodec("cp932")
+encoded("bytes", b"A\x00\xff")
+encoded("int", -23)
+encoded("none", None)
+encoded("custom-str", Label())
+encoded("text-nul", "A\x00Z")
+print("data-nul", ascii(codec.decode(b"A\x00Z")))
+lookup("cp932-nul-tail", "cp932\x00tail")
+lookup("shift-jis-nul-tail", "shift_jis\x00tail")
+lookup("nul-first", "\x00cp932")
+lookup("unknown-nul-tail", "unknown\x00cp932")
+encoded("encode-policy-nul", "あ", "ignore\x00tail")
+try:
+    codec.decode(b"A", "ignore\x00tail")
+except Exception as error:
+    print("decode-policy-nul", type(error).__name__, ascii(str(error)))
+else:
+    print("decode-policy-nul", "accepted")

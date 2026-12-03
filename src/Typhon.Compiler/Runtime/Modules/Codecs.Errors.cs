@@ -58,8 +58,43 @@ namespace Typhon.Stdlib
 
         static (object Replacement, long Position) InvokeErrorHandler(object handler, UnicodeError error, bool encoding)
         {
-            string invalidResult = encoding ? "encoding error handler must return (str/bytes, int) tuple"
-                                            : "decoding error handler must return (str, int) tuple";
+            var (replacement, positionValue) = ErrorHandlerResult(handler, error, encoding, multibyte: false);
+            object index = Builtins.__index_value(positionValue);
+            long position = index switch
+            {
+                long number => number,
+                BigInteger number when number >= long.MinValue && number <= long.MaxValue => (long)number,
+                _ => throw new OverflowException("Python int too large to convert to C ssize_t"),
+            };
+            return (replacement, position);
+        }
+
+        internal static (object Replacement, object Position) InvokeMultibyteErrorHandler(string name, UnicodeError error)
+        {
+            object handler = lookup_error(name);
+            var (replacement, position) = ErrorHandlerResult(handler, error, error is UnicodeEncodeError, multibyte: true);
+            return (replacement, position!);
+        }
+
+        internal static int MultibyteErrorHandlerPosition(object position, int length)
+        {
+            object index = position is PyInteger integer ? integer.PrimitiveValue : (object)Builtins.__index_value(position);
+            long value = index switch
+            {
+                long number => number,
+                BigInteger number when number >= long.MinValue && number <= long.MaxValue => (long)number,
+                _ => throw new IndexOutOfRangeException("position -1 from error handler out of bounds"),
+            };
+            return ByteOps.ErrorHandlerPosition(value, length);
+        }
+
+        static (object Replacement, object? Position) ErrorHandlerResult(object handler, UnicodeError error,
+            bool encoding, bool multibyte)
+        {
+            string invalidResult = encoding
+                ? (multibyte ? "encoding error handler must return (str, int) tuple"
+                             : "encoding error handler must return (str/bytes, int) tuple")
+                : "decoding error handler must return (str, int) tuple";
             if ((object?)Builtins.__invoke(handler, [error]) is not ITuple { Length: 2 } pair)
                 throw new InvalidCastException(invalidResult);
             object replacement = pair[0] switch
@@ -70,13 +105,9 @@ namespace Typhon.Stdlib
                 PyBytes bytes when encoding => bytes,
                 _ => throw new InvalidCastException(invalidResult),
             };
-            object index = Builtins.__index_value(pair[1]);
-            long position = index switch
-            {
-                long number => number,
-                BigInteger number when number >= long.MinValue && number <= long.MaxValue => (long)number,
-                _ => throw new OverflowException("Python int too large to convert to C ssize_t"),
-            };
+            object? position = pair[1];
+            if (multibyte && position is not PyInteger && !Builtins.IsIndex(position))
+                throw new InvalidCastException(invalidResult);
             return (replacement, position);
         }
 

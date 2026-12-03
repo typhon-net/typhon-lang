@@ -20,7 +20,7 @@ namespace Typhon.Stdlib
 
         static bool NativeBigEndian => !BitConverter.IsLittleEndian;
 
-        static byte[] JoinEndianInput(byte[] pending, object input)
+        internal static byte[] JoinEndianInput(byte[] pending, object input)
         {
             byte[] next = ByteOps.Buffer(input);
             if (pending.Length == 0) return next;
