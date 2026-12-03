@@ -1,0 +1,43 @@
+#:pylib-source _pyio,codecs
+import _pyio as pyio
+import errno
+import os
+import sys
+import tempfile
+
+if sys.platform == "win32":
+    from msvcrt import setmode
+
+payload = b"A\r\n\x1a\x00B\n"
+with tempfile.TemporaryDirectory() as directory:
+    path = os.path.join(directory, "raw.bin")
+    with pyio.FileIO(path, "wb") as stream:
+        assert type(stream) is pyio.FileIO
+        print("write", stream.write(payload))
+
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    try:
+        if sys.platform == "win32":
+            assert setmode(fd, os.O_BINARY) == os.O_BINARY
+            assert setmode(fd, os.O_BINARY) == os.O_BINARY
+            try:
+                setmode(fd, 0)
+            except OSError as error:
+                assert error.errno == errno.EINVAL
+            else:
+                raise AssertionError("invalid mode accepted")
+
+        with pyio.FileIO(fd, "rb", closefd=False) as stream:
+            assert type(stream) is pyio.FileIO
+            print("read", stream.read(4).hex(), stream.tell())
+        print("after wrapper", os.read(fd, 16).hex())
+    finally:
+        os.close(fd)
+
+    if sys.platform == "win32":
+        try:
+            setmode(fd, os.O_BINARY)
+        except OSError as error:
+            assert error.errno == errno.EBADF
+        else:
+            raise AssertionError("closed descriptor accepted")

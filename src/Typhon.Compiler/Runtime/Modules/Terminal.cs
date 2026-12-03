@@ -185,6 +185,15 @@ namespace Typhon.Stdlib
         public static long open_osfhandle(long handle, long flags) => os_.RegisterWindowsFileHandle(handle, flags);
         public static long get_osfhandle(long fd) => os_.WindowsFileHandle(fd);
 
+        public static long setmode([PyPositionalOnly] object? fd, [PyPositionalOnly] object? mode) =>
+            os_.SetWindowsDescriptorMode(ToCInt(fd), ToCInt(mode));
+
+        static int ToCInt(object? value)
+        {
+            object index = Builtins.__index_value(value);
+            return index is BigInteger wide ? checked((int)wide) : checked((int)(long)index);
+        }
+
         public static string getwch() => ((char)GetWideChar()).ToString();
         public static object? putwch(string value)
         {
@@ -196,6 +205,22 @@ namespace Typhon.Stdlib
 
     internal static partial class os_
     {
+        internal static long SetWindowsDescriptorMode(int fd, int mode)
+        {
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+
+            var stream = Fd(fd).Stream;
+            if (!stream.CanRead && !stream.CanWrite && !stream.CanSeek) throw OsErrors.BadFd();
+            if (fd is >= 0 and <= 2) _ = WindowsFileHandle(fd);
+
+            // These are managed byte streams. Neither their Typhon descriptor nor their
+            // Win32 handle is a UCRT descriptor, and bytes already bypass CRT translation.
+            if (mode == O_BINARY) return O_BINARY;
+            if (mode == O_TEXT || mode is 0x10000 or 0x20000 or 0x40000)
+                throw io.Unsupported("CRT text modes are unavailable for managed descriptors");
+            throw OsErrors.Errno(OsErrors.EINVAL);
+        }
+
         const int LinuxGetFileFlags = 3;
         const int LinuxSetFileFlags = 4;
         const int LinuxDuplicateCloseOnExec = 1030;
