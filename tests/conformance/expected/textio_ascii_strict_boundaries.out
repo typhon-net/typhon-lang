@@ -1,0 +1,16 @@
+stream ascii UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128) 3
+stream us-ascii UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128) 3
+bytes UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128)
+valid 'plain\r\ntext'
+escape 41ff5a
+ascii UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128)
+ASCII UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128)
+us_ascii UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128)
+646 UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128)
+ansi_x3.4-1968 UnicodeDecodeError ascii 41ff5a 1 2 ordinal not in range(128)
+all UnicodeDecodeError ascii 8195 6161 ff5a 8193 8194 ordinal not in range(128) 0 8195
+bounded UnicodeDecodeError ascii 3 61ff ff5a 1 2 ordinal not in range(128) 8192 8195
+first a 8192
+failure ascii 4 6262 ff5a 2 3 8196
+after 'aaa' 8196
+tell 8

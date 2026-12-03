@@ -276,6 +276,14 @@ namespace Typhon.Stdlib
                 ? alias : null;
         }
 
+        // Reuse the standard Python alias table without changing other codec selection.
+        internal static bool IsStandardAsciiAlias(string encoding)
+        {
+            if (encoding.Contains('\0')) return false;
+            string normalized = StandardSearchKey(RegistryKey(encoding));
+            return (StandardAlias(normalized) ?? normalized) == "ascii";
+        }
+
         internal static JapaneseCodePage? ResolveJapaneseCodec(string encoding)
         {
             if (encoding.Contains('\0')) return null;

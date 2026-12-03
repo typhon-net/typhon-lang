@@ -45,69 +45,145 @@ namespace Typhon.Runtime
     {
         readonly StringBuilder _buf;
         readonly string? _newline;
-        int _pos;
+        long _position; // Python code points, including positions beyond the buffer.
+        long _offset;   // Corresponding UTF-16 position in the StringBuilder.
+        bool _mayContainSurrogates;
         protected StringIO(string initial_value, string? newline)
         {
             if (newline != null && newline != "" && newline != "\n" && newline != "\r" && newline != "\r\n") throw new ArgumentException($"illegal newline value: {Builtins.repr(newline)}");
             _newline = newline;
-            _buf = new StringBuilder(Translate(initial_value));
+            string text = Translate(initial_value);
+            _buf = new StringBuilder(text);
+            _mayContainSurrogates = HasSurrogates(text);
         }
         string Translate(string s) => _newline == null ? s.Replace("\r\n", "\n").Replace('\r', '\n') : _newline is "\r" or "\r\n" ? s.Replace("\n", _newline) : s;
         StringBuilder Buf { get { _checkClosed(); return _buf; } }
+
+        static bool HasSurrogates(string text) => text.AsSpan().ContainsAnyInRange('\ud800', '\udfff');
+
+        static bool IsPairAt(StringBuilder buf, int offset) =>
+            offset >= 0 && offset + 1 < buf.Length && char.IsSurrogatePair(buf[offset], buf[offset + 1]);
+
+        (int Offset, int Count) Advance(StringBuilder buf, int start, long count)
+        {
+            if (!_mayContainSurrogates)
+            {
+                int length = (int)Math.Min(count, buf.Length - start);
+                return (start + length, length);
+            }
+            int offset = start;
+            int lengthInCodePoints = 0;
+            while (offset < buf.Length && lengthInCodePoints < count)
+            {
+                offset += IsPairAt(buf, offset) ? 2 : 1;
+                lengthInCodePoints++;
+            }
+            return (offset, lengthInCodePoints);
+        }
+
         public override long write(string s)
         {
             var buf = Buf;
             string t = Translate(s);
-            if (_pos > buf.Length) buf.Append('\0', _pos - buf.Length);
-            if (_pos == buf.Length) buf.Append(t);
+            int originalCount = StringOffsets.CountCodePoints(s.AsSpan());
+            int count = ReferenceEquals(s, t) ? originalCount : StringOffsets.CountCodePoints(t.AsSpan());
+            if (_offset > buf.Length) buf.Append('\0', checked((int)(_offset - buf.Length)));
+            int start = (int)_offset;
+            if (start == buf.Length) buf.Append(t);
             else
             {
-                int over = Math.Min(t.Length, buf.Length - _pos);
-                buf.Remove(_pos, over).Insert(_pos, t);
+                int end = Advance(buf, start, count).Offset;
+                buf.Remove(start, end - start).Insert(start, t);
             }
-            _pos += t.Length;
-            return s.Length;
+            _offset += t.Length;
+            _position += count;
+            _mayContainSurrogates |= HasSurrogates(t);
+            // The runtime treats an adjacent UTF-16 pair as one code point, even when
+            // a splice brings two previously separated surrogate code units together.
+            if (_mayContainSurrogates && t.Length > 0)
+            {
+                if (IsPairAt(buf, start - 1)) _position--;
+                if (IsPairAt(buf, (int)_offset - 1)) _offset++;
+            }
+            return originalCount;
         }
         public string getvalue() => Buf.ToString();
         public override string read(long size = -1)
         {
             var buf = Buf;
-            if (_pos >= buf.Length) return "";
-            int n = size < 0 ? buf.Length - _pos : (int)Math.Min(size, buf.Length - _pos);
-            var s = buf.ToString(_pos, n);
-            _pos += n;
-            return s;
+            if (_offset >= buf.Length || size == 0) return "";
+            int start = (int)_offset;
+            int remaining = buf.Length - start;
+            if (size < 0 || size >= remaining)
+            {
+                string tail = buf.ToString(start, remaining);
+                _offset = buf.Length;
+                _position += _mayContainSurrogates ? StringOffsets.CountCodePoints(tail.AsSpan()) : remaining;
+                return tail;
+            }
+            var (end, count) = Advance(buf, start, size);
+            string result = buf.ToString(start, end - start);
+            _offset = end;
+            _position += count;
+            return result;
         }
         public override string readline(long size = -1)
         {
             var buf = Buf;
-            if (_pos >= buf.Length) return "";
-            int start = _pos;
+            if (_offset >= buf.Length || size == 0) return "";
+            int start = (int)_offset;
+            int offset = start;
+            int count = 0;
             string end = _newline is "\r" or "\r\n" ? _newline : "\n";
-            while (_pos < buf.Length && (size < 0 || _pos - start < size))
+            while (offset < buf.Length && (size < 0 || count < size))
             {
-                if (_newline == "" && buf[_pos] == '\r') { _pos += _pos + 1 < buf.Length && buf[_pos + 1] == '\n' ? 2 : 1; break; }
-                if (buf[_pos] == end[0] && (end.Length == 1 || _pos + 1 < buf.Length && buf[_pos + 1] == end[1])) { _pos += end.Length; break; }
-                _pos++;
+                char character = buf[offset];
+                int lineEnd = 0;
+                if (_newline == "" && character == '\r')
+                    lineEnd = offset + 1 < buf.Length && buf[offset + 1] == '\n' ? 2 : 1;
+                else if (character == end[0] && (end.Length == 1 || offset + 1 < buf.Length && buf[offset + 1] == end[1]))
+                    lineEnd = end.Length;
+                if (lineEnd != 0)
+                {
+                    if (size >= 0) lineEnd = (int)Math.Min(lineEnd, size - count);
+                    offset += lineEnd;
+                    count += lineEnd;
+                    break;
+                }
+                offset += _mayContainSurrogates && IsPairAt(buf, offset) ? 2 : 1;
+                count++;
             }
-            if (size >= 0 && _pos - start > size) _pos = start + (int)size;
-            return buf.ToString(start, _pos - start);
+            string result = buf.ToString(start, offset - start);
+            _offset = offset;
+            _position += count;
+            return result;
         }
         public override long seek(long pos, long whence = 0)
         {
             var buf = Buf;
             if (whence == 0 && pos < 0) throw new ArgumentException($"Negative seek position {pos}");
             if (whence != 0 && pos != 0) throw new System.IO.IOException(whence == 1 ? "Can't do nonzero cur-relative seeks" : "Can't do nonzero end-relative seeks");
-            _pos = (int)(whence == 0 ? pos : whence == 1 ? _pos : buf.Length);
-            return _pos;
+            if (whence == 1 || (whence == 0 && pos == _position)) return _position;
+            bool forward = _offset <= buf.Length && (whence != 0 || pos >= _position);
+            int start = forward ? (int)_offset : 0;
+            long startPosition = forward ? _position : 0;
+            var (offset, count) = Advance(buf, start, whence == 0 ? pos - startPosition : long.MaxValue);
+            _offset = whence == 0 ? checked(offset + (pos - startPosition - count)) : offset;
+            _position = whence == 0 ? pos : startPosition + count;
+            return _position;
         }
-        public override long tell() { _checkClosed(); return _pos; }
+        public override long tell() { _checkClosed(); return _position; }
         public override dynamic? truncate(long? size = null)
         {
             var buf = Buf;
-            int n = (int)(size ?? _pos);
+            long n = size ?? _position;
             if (n < 0) throw new ArgumentException($"Negative size value {n}");
-            if (n < buf.Length) buf.Length = n;
+            int end = Advance(buf, 0, n).Offset;
+            if (end < buf.Length)
+            {
+                buf.Length = end;
+                if (n < _position) _offset = checked(end + (_position - n));
+            }
             return n;
         }
         public override bool readable() { _checkClosed(); return true; }

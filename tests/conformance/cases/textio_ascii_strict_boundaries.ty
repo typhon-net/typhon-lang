@@ -1,0 +1,86 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+
+# Short errors and successful decoding.
+
+for name in ("ascii", "us-ascii"):
+    data = b"A\xffZ"
+    binary = io.BytesIO(data)
+    reader = io.TextIOWrapper(binary, encoding=name, errors="strict", newline="")
+    try:
+        reader.read()
+        print("stream", name, "no error")
+    except UnicodeDecodeError as error:
+        print("stream", name, type(error).__name__, error.encoding,
+              error.object.hex(), error.start, error.end, error.reason, binary.tell())
+    finally:
+        reader.close()
+
+try:
+    b"A\xffZ".decode("ascii", "strict")
+    print("bytes", "no error")
+except UnicodeDecodeError as error:
+    print("bytes", type(error).__name__, error.encoding, error.object.hex(),
+          error.start, error.end, error.reason)
+
+with io.TextIOWrapper(io.BytesIO(b"plain\r\ntext"), encoding="ascii", errors="strict", newline="") as valid:
+    print("valid", repr(valid.read()))
+with io.TextIOWrapper(io.BytesIO(b"A\xffZ"), encoding="ascii", errors="surrogateescape", newline="") as escaping:
+    print("escape", escaping.read().encode("ascii", "surrogateescape").hex())
+
+# Alias normalization.
+for name in ("ascii", "ASCII", "us_ascii", "646", "ansi_x3.4-1968"):
+    try:
+        reader = io.TextIOWrapper(io.BytesIO(b"A\xffZ"), encoding=name, errors="strict")
+        try:
+            reader.read()
+            print(name, "no error")
+        finally:
+            reader.close()
+    except UnicodeDecodeError as error:
+        print(name, type(error).__name__, error.encoding, error.object.hex(), error.start, error.end, error.reason)
+    except LookupError:
+        print(name, "lookup error")
+
+# Whole and bounded reads report their own input boundaries.
+data = b"a" * 8193 + b"\xffZ"
+for mode in ("all", "bounded"):
+    binary = io.BytesIO(data)
+    reader = io.TextIOWrapper(binary, encoding="ascii", errors="strict", newline="")
+    prefix = ""
+    try:
+        if mode == "bounded":
+            prefix = reader.read(8192)
+            reader.read(1)
+        else:
+            reader.read()
+        print(mode, "no error", len(prefix), binary.tell())
+    except UnicodeDecodeError as error:
+        print(mode, type(error).__name__, error.encoding, len(error.object),
+              error.object[:2].hex(), error.object[-2:].hex(),
+              error.start, error.end, error.reason, len(prefix), binary.tell())
+    finally:
+        reader.close()
+
+# A failed read preserves already decoded text.
+data = b"a" * 8192 + b"bb\xffZ"
+binary = io.BytesIO(data)
+reader = io.TextIOWrapper(binary, encoding="ascii", errors="strict", newline="")
+print("first", reader.read(1), binary.tell())
+try:
+    reader.read()
+    print("failure", "no error")
+except UnicodeDecodeError as error:
+    print("failure", error.encoding, len(error.object), error.object[:2].hex(),
+          error.object[-2:].hex(), error.start, error.end, binary.tell())
+try:
+    print("after", repr(reader.read(3)), binary.tell())
+except Exception as error:
+    print("after-error", type(error).__name__, binary.tell())
+try:
+    print("tell", reader.tell())
+except Exception as error:
+    print("tell-error", type(error).__name__)
+reader.close()

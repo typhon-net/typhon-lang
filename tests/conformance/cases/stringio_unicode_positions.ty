@@ -1,0 +1,35 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+
+value = "a😀b\n\ud800z"
+stream = io.StringIO(value)
+print("length", len(value))
+print("first", ascii(stream.read(2)), stream.tell())
+print("line", ascii(stream.readline(2)), stream.tell())
+print("next", ascii(stream.read(1)), stream.tell())
+print("tail", ascii(stream.read()), stream.tell())
+print("start", stream.seek(1), ascii(stream.read(1)), stream.tell())
+print("relative", stream.seek(0, 1), "end", stream.seek(0, 2), stream.tell())
+
+line = io.StringIO("😀\r\nb", newline="")
+print("limit", ascii(line.readline(2)), line.tell(), ascii(line.readline(2)), line.tell())
+print("rest", ascii(line.readline()), line.tell())
+
+stream = io.StringIO("AB😀CD")
+stream.seek(2)
+print("overwrite", stream.write("x😀"), stream.tell(), ascii(stream.getvalue()))
+print("next", ascii(stream.read(1)), stream.tell())
+print("truncate", stream.truncate(3), stream.tell(), ascii(stream.getvalue()))
+print("gap write", stream.write("β"), stream.tell(), ascii(stream.getvalue()))
+print("past end", stream.seek(8), ascii(stream.read(1)), stream.tell())
+print("append", stream.write("😀"), stream.tell(), ascii(stream.getvalue()))
+print("trim from cursor", stream.seek(4), stream.truncate(), stream.tell(), ascii(stream.getvalue()))
+
+translated = io.StringIO("", newline="\r\n")
+print("translated", translated.write("😀\n"), translated.tell(), ascii(translated.getvalue()))
+
+stream = io.StringIO("a😀b")
+stream.seek(1)
+print("narrow overwrite", stream.write("X"), stream.tell(), ascii(stream.getvalue()))

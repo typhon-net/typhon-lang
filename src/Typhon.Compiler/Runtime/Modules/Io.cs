@@ -500,7 +500,10 @@ namespace Typhon.Stdlib
                 if (e is "utf-8-sig" or "utf8-sig") { _enc = _errors == "strict" ? new UTF8Encoding(false, true) : ByteOps.EncodingOf("utf-8", _errors); _bom = true; }
                 else
                 {
-                    _enc = encoding == null && _errors == "strict" ? new UTF8Encoding(false, true) : ByteOps.EncodingOf(_encoding, _errors);
+                    try { _enc = encoding == null && _errors == "strict" ? new UTF8Encoding(false, true) : ByteOps.EncodingOf(_encoding, _errors); }
+                    catch (Exception error) when ((error is ArgumentException or NotSupportedException) &&
+                                                  _errors == "strict" && codecs.IsStandardAsciiAlias(_encoding))
+                    { _enc = ByteOps.EncodingOf("ascii", _errors); }
                     _bom = e is "utf-16" or "utf16" or "utf-32" or "utf32";
                 }
                 _dec = _enc.GetDecoder();
@@ -530,6 +533,11 @@ namespace Typhon.Stdlib
                 if (_carry.Length > 0) { data = new byte[_carry.Length + n]; _carry.CopyTo(data, 0); Array.Copy(_raw, 0, data, _carry.Length, n); }
                 else { data = _raw.AsSpan(0, n).ToArray(); }
                 int usable = n == 0 ? data.Length : CompleteLength(data);
+                // The shared ASCII Encoding has replacement fallback. Delegate
+                // malformed strict input to the existing Python byte decoder.
+                if (_errors == "strict" && _enc.CodePage == Encoding.ASCII.CodePage &&
+                    data.AsSpan(0, usable).IndexOfAnyInRange((byte)128, byte.MaxValue) >= 0)
+                    _ = ByteOps.Decode(data.AsSpan(0, usable).ToArray(), "ascii", "strict");
                 _carry = data.AsSpan(usable).ToArray();
                 if (n == 0) _eof = true;
                 if (_cpos > 0) { Array.Copy(_chars, _cpos, _chars, 0, _clen - _cpos); _clen -= _cpos; _cpos = 0; }
@@ -582,8 +590,22 @@ namespace Typhon.Stdlib
                 bool universal = _newline == null;
                 if (size < 0)
                 {
-                    // the rest at once, then the newlines translated
-                    do { sb.Append(_chars, _cpos, _clen - _cpos); _cpos = _clen; } while (Fill());
+                    // Read the unread strict ASCII suffix as one Python decode operation.
+                    // Already-decoded characters remain buffered if decoding fails.
+                    if (_errors == "strict" && _enc.CodePage == Encoding.ASCII.CodePage && _carry.Length == 0)
+                    {
+                        byte[] remaining = _eof ? Array.Empty<byte>() : StreamOps.Read(S, -1).Data;
+                        string decoded = ByteOps.Decode(remaining, "ascii", "strict");
+                        sb.Append(_chars, _cpos, _clen - _cpos);
+                        sb.Append(decoded);
+                        _cpos = _clen;
+                        _eof = true;
+                        if (remaining.Length > 0) _atStart = false;
+                    }
+                    else
+                    {
+                        do { sb.Append(_chars, _cpos, _clen - _cpos); _cpos = _clen; } while (Fill());
+                    }
                     string all = sb.ToString();
                     return universal && all.Contains('\r') ? all.Replace("\r\n", "\n").Replace('\r', '\n') : all;
                 }

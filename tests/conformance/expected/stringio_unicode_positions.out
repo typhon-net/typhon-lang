@@ -1,0 +1,18 @@
+length 6
+first 'a\U0001f600' 2
+line 'b\n' 4
+next '\ud800' 5
+tail 'z' 6
+start 1 '\U0001f600' 2
+relative 2 end 6 6
+limit '\U0001f600\r' 2 '\n' 3
+rest 'b' 4
+overwrite 2 4 'ABx\U0001f600D'
+next 'D' 5
+truncate 3 5 'ABx'
+gap write 1 6 'ABx\x00\x00\u03b2'
+past end 8 '' 8
+append 1 9 'ABx\x00\x00\u03b2\x00\x00\U0001f600'
+trim from cursor 4 4 4 'ABx\x00'
+translated 2 3 '\U0001f600\r\n'
+narrow overwrite 1 2 'aXb'
