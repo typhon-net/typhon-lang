@@ -1,0 +1,4 @@
+saved-bool x
+same-bound True
+rebound-bool x
+rebound-int xy

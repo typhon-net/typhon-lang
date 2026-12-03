@@ -1,0 +1,25 @@
+# typhon: int=bigint
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from typing import Any
+
+def direct(stream: io.StringIO, size: Any) -> str:
+    return stream.read(size)
+
+def show(label, call):
+    try:
+        print(label, call())
+    except Exception as error:
+        print(label, type(error).__name__)
+
+stream = io.StringIO("xyz")
+saved = getattr(stream, "read")
+show("saved-bool", lambda: saved(True))
+stream.seek(0)
+setattr(stream, "read", saved)
+print("same-bound", getattr(stream, "read") is saved)
+show("rebound-bool", lambda: direct(stream, True))
+stream.seek(0)
+show("rebound-int", lambda: direct(stream, 2))

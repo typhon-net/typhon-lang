@@ -1,0 +1,55 @@
+# typhon: int=bigint
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import io
+from typing import Any
+
+events: list[str] = []
+
+class Reader:
+    def __init__(self):
+        self.stream = io.StringIO("abcd")
+
+    @property
+    def receiver(self) -> io.StringIO:
+        events.append("receiver")
+        return self.stream
+
+    def size(self) -> Any:
+        events.append("argument")
+        return 2
+
+    def direct(self) -> str:
+        return self.receiver.read(self.size())
+
+    def saved(self) -> str:
+        read = self.receiver.read
+        return read(self.size())
+
+def observe(name, call):
+    events.clear()
+    try:
+        value = call()
+    except Exception as error:
+        print(name, type(error).__name__, ",".join(events))
+    else:
+        print(name, value, ",".join(events))
+
+def first(size: Any) -> str:
+    events.append("first")
+    return "a:" + str(size)
+
+def second(size: Any) -> str:
+    events.append("second")
+    return "b:" + str(size)
+
+class Rebound(Reader):
+    def size(self) -> Any:
+        setattr(self.stream, "read", second)
+        return super().size()
+
+rebound = Rebound()
+setattr(rebound.stream, "read", first)
+observe("saved-before-argument", rebound.direct)
+observe("new-attribute", rebound.direct)

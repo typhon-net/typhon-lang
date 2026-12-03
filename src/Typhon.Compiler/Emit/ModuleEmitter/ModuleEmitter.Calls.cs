@@ -955,7 +955,52 @@ namespace Typhon.Compiler.Emit
             string ArgumentType(int i, string name) => nestedDefinition == null
                 ? ParamTypeOf(c, i, name) : AnnotatedParamType(nestedDefinition, i, name);
             bool nativeModuleCall = _big && overloads != null && StdlibModuleOf(c, out _) != null;
-            return $"{func}({EmitArgs(c.Args, iterableAt: iterableAt, overloads: overloads, targetTypedAt: typedAt, dynamicCall: dynamicCall, typedKeywords: name => TypedKeyword(c, name), paramTypeAt: ArgumentType, typedFunctionArgs: typedFunctionArgs, functionShapes: shapes, typhonCallee: TyphonCallee(c, out _) != null || nestedDefinition != null, runtimeCodeNamespaces: runtimeCodeNamespaces, staticMixedArguments: staticMixedArguments, nativeModuleCall: nativeModuleCall)})";
+            string emittedArguments = EmitArgs(c.Args, iterableAt: iterableAt, overloads: overloads, targetTypedAt: typedAt,
+                dynamicCall: dynamicCall, typedKeywords: name => TypedKeyword(c, name), paramTypeAt: ArgumentType,
+                typedFunctionArgs: typedFunctionArgs, functionShapes: shapes,
+                typhonCallee: TyphonCallee(c, out _) != null || nestedDefinition != null, runtimeCodeNamespaces: runtimeCodeNamespaces,
+                staticMixedArguments: staticMixedArguments, nativeModuleCall: nativeModuleCall);
+            return NativeLongInstanceCall(c, emittedArguments) ?? $"{func}({emittedArguments})";
+        }
+
+        string NativeLongInstanceCall(CallExpr call, string ordinaryArgs)
+        {
+            if (!_big || _m.IsGdScript || call.Func is not AttributeExpr member ||
+                member.Target is CallExpr { Func: NameExpr { Id: "super" } } || call.Args.Count != 1 ||
+                call.Args[0] is not { Name: null, Star: false, DoubleStar: false } argument || InferType(argument.Value) != "dynamic")
+                return null;
+            string type = InferType(member.Target);
+            if (DotNetMeta(type) is not string metadata || !IsNativePythonClass(metadata) ||
+                DotNetOverloads(call, nativePythonInstanceOnly: true) is not { Count: > 0 } methods ||
+                methods.Any(method => method.RequiresClrArguments || method.ReturnsVoid || method.TypeParams?.Count > 0 ||
+                    method.Parameters.Count != 1 || method.Parameters[0] is not { IsParams: false, IsPackedArguments: false,
+                        IsKeywordArguments: false, IsKeywordOnly: false }) ||
+                NativeIntegerParameter(methods, call.Args, argument, 0) != "long")
+                return null;
+
+            // A native method group can include both an override and its base declaration. The
+            // candidates agree on one physical slot; ordinary Python lookup still selects the callable.
+            string receiver = Paren(EmitExpr(member.Target));
+            string temporary = NewTmp("nativeReceiver");
+            string exact = $"((object?){temporary})?.GetType() == typeof({type.TrimEnd('?')})";
+            string name = CsString(member.Name);
+            string lookup = $"{Rt("__lookup_instance_callable")}((object?){temporary}, {name})";
+            ObserveMutableArguments(call.Args);
+            string value = $"(object?){Paren(EmitLooseValue(argument.Value))}";
+            string input = NewTmp("nativeArgument");
+            string integer = NewTmp("nativeInteger");
+            string callable = NewTmp("callable");
+            // Pin lookup before evaluating the argument. On the original native method, other
+            // values retain their old CLR fit rules; a rebound callable keeps Python invocation.
+            string ordinaryFit = $"({temporary}.{Esc(member.Name)}((dynamic){input}))";
+            string fits = $"{input} is global::System.Numerics.BigInteger {integer} && {integer} >= long.MinValue && {integer} <= long.MaxValue";
+            string python = $"(({lookup}, {value}) switch {{ " +
+                $"((_, true), var {input}) when !({fits}) => {ordinaryFit}, " +
+                $"((var {callable}, _), var {input}) => {Rt("__invoke")}({callable}, [{input}]) }})";
+            string ordinary = $"{temporary}.{Esc(member.Name)}({ordinaryArgs})";
+            return _statementCall == call
+                ? $"{{ var {temporary} = {receiver}; if ({exact}) {{ var {NewTmp("nativeResult")} = {python}; }} else {ordinary}; }}"
+                : $"(({receiver} is var {temporary} && {exact}) ? {python} : {ordinary})";
         }
 
         // Only a single direct, non-generic instance argument is handled here. External

@@ -1,0 +1,19 @@
+# Copyright (c) 2026 The Typhon contributors.
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+import collections
+
+class Cache:
+    values = collections.OrderedDict()
+
+    @classmethod
+    def reset(cls):
+        cls.values = collections.OrderedDict()
+
+Cache.values["a"] = 1
+Cache.values["b"] = 2
+Cache.values.move_to_end("a")
+print(list(Cache.values.items()))
+Cache.reset()
+print(len(Cache.values), type(Cache.values) is collections.OrderedDict)
+print(list(collections.OrderedDict({"x": 3}).items()))

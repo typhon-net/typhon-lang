@@ -47,6 +47,11 @@ namespace Typhon.Runtime
 
         public static dynamic? getattr(object? o, object? name) => getattr(o, RequireAttributeName(name));
 
+        /// <summary>Pin a callable and whether this lookup selected the ordinary reflected instance method.</summary>
+        public static (object? Callable, bool IsReflectedInstanceMethod) __lookup_instance_callable(object? receiver, string? name) =>
+            TryGetAttr(receiver, name ?? throw InvalidAttributeName(null), out var callable, out var reflected)
+                ? (callable, reflected) : throw MissingAttribute(receiver, name);
+
         static MissingMemberException MissingAttribute(object? receiver, string name, string? message = null) =>
             PyExceptionState.CreateAttributeError([message ?? (receiver switch
             {
@@ -108,8 +113,12 @@ namespace Typhon.Runtime
         /// An attribute by name: a property or field (of a class: a class variable), a method as a bound method, an
         /// attribute set on the object at run time, one of str's/list's/... Python methods, or a dynamic object's member.
         /// </summary>
-        static bool TryGetAttr(object? o, string name, out object? value, bool allowFallback = true)
+        static bool TryGetAttr(object? o, string name, out object? value, bool allowFallback = true) =>
+            TryGetAttr(o, name, out value, out _, allowFallback);
+
+        static bool TryGetAttr(object? o, string name, out object? value, out bool reflectedInstanceMethod, bool allowFallback = true)
         {
+            reflectedInstanceMethod = false;
             value = null;
             if (o == null && name == "__class__") { value = __type_of(o); return true; }
             if (o == null && name == "__dir__") { value = DirectoryMethod(null); return true; }
@@ -341,7 +350,10 @@ namespace Typhon.Runtime
                 else if (DecoratedMethodStorage(instanceMethod) is FieldInfo decorator)
                     value = PyMetaclasses.Bind(decorator.GetValue(null), o, type);
                 else
+                {
                     value = new PyBoundMethod(o, name, includeNonPublic: true);
+                    reflectedInstanceMethod = true;
+                }
                 return true;
             }
             if (PyClassDescriptors.TryGetAttribute(type, name, out value, instance: o)) return true;

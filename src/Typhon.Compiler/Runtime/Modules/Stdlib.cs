@@ -1055,6 +1055,7 @@ namespace Typhon.Stdlib
         public static Typhon.Runtime.deque<dynamic> deque(long? maxlen = null) => new Typhon.Runtime.deque<dynamic>(maxlen);
         public static Typhon.Runtime.deque<T> deque<T>(IEnumerable<T> iterable, long? maxlen = null) => new Typhon.Runtime.deque<T>(iterable, maxlen);
         public static Typhon.Runtime.deque<string> deque(string s, long? maxlen = null) => new Typhon.Runtime.deque<string>(new StrChars(s), maxlen);
+        public static PyOrderedDict<dynamic, dynamic> OrderedDict() => new PyOrderedDict<dynamic, dynamic>();
         public static PyOrderedDict<K, V> OrderedDict<K, V>(IDictionary<K, V> d) where K : notnull { var o = new PyOrderedDict<K, V>(); foreach (var kv in d) o[kv.Key] = kv.Value; return o; }
         public static PyOrderedDict<K, V> OrderedDict<K, V>(IEnumerable<(K, V)> pairs) where K : notnull { var o = new PyOrderedDict<K, V>(); foreach (var (k, v) in pairs) o[k] = v; return o; }
     }
